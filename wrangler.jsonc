@@ -6,6 +6,11 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "taskify-webapp",
   "compatibility_date": "2026-10-01",
+  // Domain utama Taskify (zona Cloudflare tasklfy.my.id, NS di IDwebhost).
+  "routes": [
+    { "pattern": "tasklfy.my.id", "custom_domain": true },
+    { "pattern": "www.tasklfy.my.id", "custom_domain": true },
+  ],
   "assets": {
     "directory": "./dist",
     // Rute aplikasi (/tugas, /keuangan, …) ditangani react-router di sisi klien,
