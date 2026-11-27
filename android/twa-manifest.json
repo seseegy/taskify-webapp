@@ -1,6 +1,6 @@
 {
   "packageId": "com.seseegy.taskify",
-  "host": "taskify-webapp.rosdiyttaa.workers.dev",
+  "host": "tasklfy.my.id",
   "name": "Taskify",
   "launcherName": "Taskify",
   "display": "standalone",
@@ -15,8 +15,8 @@
   "backgroundColor": "#0F0C29",
   "enableNotifications": true,
   "startUrl": "/",
-  "iconUrl": "https://taskify-webapp.rosdiyttaa.workers.dev/pwa-512x512.png",
-  "maskableIconUrl": "https://taskify-webapp.rosdiyttaa.workers.dev/maskable-icon-512x512.png",
+  "iconUrl": "https://tasklfy.my.id/pwa-512x512.png",
+  "maskableIconUrl": "https://tasklfy.my.id/maskable-icon-512x512.png",
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "./android.keystore",
@@ -26,7 +26,7 @@
   "appVersion": "1.0.0",
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://taskify-webapp.rosdiyttaa.workers.dev/manifest.webmanifest",
+  "webManifestUrl": "https://tasklfy.my.id/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {},
   "alphaDependencies": {
@@ -35,10 +35,10 @@
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://taskify-webapp.rosdiyttaa.workers.dev/",
+  "fullScopeUrl": "https://tasklfy.my.id/",
   "minSdkVersion": 21,
   "shareTarget": {
-    "action": "https://taskify-webapp.rosdiyttaa.workers.dev/bagikan",
+    "action": "https://tasklfy.my.id/bagikan",
     "method": "POST",
     "enctype": "multipart/form-data",
     "params": {
