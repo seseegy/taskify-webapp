@@ -403,6 +403,9 @@ verify_jwt = false
 [functions.tempfiles]
 verify_jwt = false
 
+[functions.snippets]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

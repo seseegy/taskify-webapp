@@ -39,6 +39,9 @@ import {
   expiresAtFor,
   isExpiryOption,
   isShareToken,
+  isSlug,
+  slugFormatError,
+  suggestSlug,
   isUuid,
   isValidSize,
   newShareToken,
@@ -84,6 +87,7 @@ type FileRow = {
   status: 'pending' | 'ready';
   etag: string | null;
   share_token: string;
+  slug: string | null;
   is_public: boolean;
   expires_at: string | null;
   deleted_at: string | null;
@@ -148,6 +152,10 @@ Deno.serve(async (req) => {
         return json(await remove(userId, body.id));
       case 'download':
         return json(await ownerDownload(userId, body.id));
+      case 'checkSlug':
+        return json(await checkSlug(body.slug));
+      case 'setSlug':
+        return json(await setSlug(userId, body));
       default:
         throw invalid('Aksi tidak dikenal');
     }
@@ -300,6 +308,42 @@ async function presignGet(row: Pick<FileRow, 'storage_key' | 'file_name'>) {
   return signed.url;
 }
 
+/** Cek ketersediaan nama custom; bila sudah dipakai, sertakan satu saran pengganti. */
+async function checkSlug(slug: unknown) {
+  const formatError = slugFormatError(slug);
+  if (formatError) return { available: false, error: formatError };
+  const { data, error } = await admin.rpc('public_slug_available', {
+    p_kind: 'tempfile',
+    p_slug: slug,
+  });
+  if (error) throw error;
+  if (data === true) return { available: true };
+  // Saran dihitung dari daftar slug yang sedang dipakai (kecil: satu akun, kuota 1 GB)
+  const { data: rows, error: e2 } = await admin
+    .from('temp_files')
+    .select('slug')
+    .not('slug', 'is', null)
+    .is('deleted_at', null);
+  if (e2) throw e2;
+  const taken = new Set(((rows ?? []) as { slug: string }[]).map((r) => r.slug));
+  return { available: false, suggestion: suggestSlug(slug as string, (c) => taken.has(c)) };
+}
+
+async function setSlug(userId: string, body: Record<string, unknown>) {
+  if (!isUuid(body.id)) throw invalid('id tidak valid');
+  if (body.slug !== null && body.slug !== undefined) {
+    const formatError = slugFormatError(body.slug);
+    if (formatError) throw new HttpError(400, formatError, TEMPFILE_ERROR.slugInvalid);
+  }
+  const { data, error } = await admin.rpc('temp_file_set_slug', {
+    p_user: userId,
+    p_id: body.id,
+    p_slug: typeof body.slug === 'string' ? body.slug : null,
+  });
+  fromDb(error);
+  return { file: data as FileRow };
+}
+
 async function ownerDownload(userId: string, id: unknown) {
   const row = await ownRow(userId, id);
   if (row.status !== 'ready')
@@ -323,7 +367,7 @@ type Resolved = {
 };
 
 async function resolve(token: unknown, count: boolean): Promise<Resolved | null> {
-  if (!isShareToken(token)) return null;
+  if (!isShareToken(token) && !isSlug(token)) return null;
   const { data, error } = await admin.rpc('temp_file_resolve', { p_token: token, p_count: count });
   if (error) throw error;
   return ((data ?? []) as Resolved[])[0] ?? null;

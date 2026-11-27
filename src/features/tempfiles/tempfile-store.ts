@@ -8,6 +8,7 @@ import {
   completeUpload,
   createUpload,
   deleteFile,
+  setSlug,
   TempfileError,
   updateFile,
   type TempFilePatch,
@@ -119,6 +120,13 @@ export function cancelUpload(key: string) {
 
 export async function changeFile(id: string, patch: TempFilePatch): Promise<TempFile> {
   const row = await updateFile(id, patch);
+  useTempFileStore.getState().setOverlay(id, row);
+  return row;
+}
+
+/** Pasang/ganti/lepas nama custom tautan; hasil server langsung ditampilkan (overlay). */
+export async function changeSlug(id: string, slug: string | null): Promise<TempFile> {
+  const row = await setSlug(id, slug);
   useTempFileStore.getState().setOverlay(id, row);
   return row;
 }

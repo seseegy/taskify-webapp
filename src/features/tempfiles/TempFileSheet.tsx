@@ -22,14 +22,16 @@ import type { TempFile } from '@/db/schema';
 import { formatBytes } from '@/lib/bytes';
 import { parseTimestamp } from '@/lib/date';
 import { FileGlyph } from './FileGlyph';
-import { ownerDownloadUrl } from './tempfile-api';
-import { changeFile, removeFile } from './tempfile-store';
+import { checkSlug, ownerDownloadUrl } from './tempfile-api';
+import { changeFile, changeSlug, removeFile } from './tempfile-store';
 import {
   EXPIRY_CHOICES,
   expiryLabel,
   fileState,
   isShareable,
+  shareKey,
   shareUrl,
+  slugFormatError,
   type ExpiryOption,
 } from './tempfile-utils';
 
@@ -79,7 +81,7 @@ function Body({
   const [copied, setCopied] = useState(false);
   const state = fileState(file, now);
   const shareable = isShareable(file, now);
-  const url = shareUrl(location.origin, file.share_token);
+  const url = shareUrl(location.origin, shareKey(file));
   const editable = state !== 'expired' && online && busy === null;
 
   /** Jalankan satu aksi server; galat ditampilkan, tombol dikunci selama berjalan. */
@@ -102,6 +104,50 @@ function Body({
       setTimeout(() => setCopied(false), 1500);
     } catch {
       toast('Tidak bisa menyalin otomatis. Pilih tautannya lalu salin manual.', { tone: 'danger' });
+    }
+  };
+
+  const [slugInput, setSlugInput] = useState(file.slug ?? '');
+  const [slugError, setSlugError] = useState<string | null>(null);
+
+  /** Simpan nama custom: cek ketersediaan dulu; bila dipakai, popup menawarkan saran pengganti. */
+  const saveSlug = async (candidate: string) => {
+    const formatError = slugFormatError(candidate);
+    if (formatError) {
+      setSlugError(formatError);
+      return;
+    }
+    setSlugError(null);
+    setBusy('slug');
+    try {
+      const check = await checkSlug(candidate);
+      if (!check.available) {
+        if (check.error) {
+          setSlugError(check.error);
+          return;
+        }
+        const suggestion = check.suggestion ?? `${candidate}-2`;
+        const useSuggestion = await askConfirm({
+          title: `Nama “${candidate}” sudah dipakai`,
+          description: `Nama itu sudah digunakan tautan lain. Pakai “${suggestion}” sekarang, atau edit lagi namanya.`,
+          confirmLabel: `Pakai ${suggestion}`,
+          cancelLabel: 'Edit lagi',
+        });
+        if (!useSuggestion) {
+          document.getElementById('tf-slug')?.focus();
+          return;
+        }
+        await changeSlug(file.id, suggestion);
+        setSlugInput(suggestion);
+        toast('Nama tautan disimpan', { tone: 'success' });
+        return;
+      }
+      await changeSlug(file.id, candidate);
+      toast('Nama tautan disimpan', { tone: 'success' });
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal menyimpan nama tautan.', { tone: 'danger' });
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -199,6 +245,63 @@ function Body({
               </p>
             </>
           )}
+          <form
+            className="space-y-1.5 pt-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveSlug(slugInput.trim().toLowerCase());
+            }}
+          >
+            <Label htmlFor="tf-slug">Nama custom tautan</Label>
+            <div className="flex gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                <span className="shrink-0 text-xs text-muted">/unduh/</span>
+                <Input
+                  id="tf-slug"
+                  value={slugInput}
+                  maxLength={60}
+                  placeholder="mis. laporan-november"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  onChange={(e) => {
+                    setSlugInput(e.target.value);
+                    setSlugError(null);
+                  }}
+                  className="min-w-0 flex-1 font-mono text-xs"
+                />
+              </div>
+              <Button
+                type="submit"
+                variant="secondary"
+                disabled={!editable || slugInput.trim() === (file.slug ?? '')}
+                loading={busy === 'slug'}
+              >
+                Simpan
+              </Button>
+              {file.slug && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={!editable}
+                  onClick={() =>
+                    void run('slug', () => changeSlug(file.id, null), 'Nama custom dilepas')
+                  }
+                >
+                  Lepas
+                </Button>
+              )}
+            </div>
+            {slugError ? (
+              <p role="alert" className="text-xs text-danger">
+                {slugError}
+              </p>
+            ) : (
+              <p className="text-xs text-muted">
+                Huruf kecil, angka, dan tanda hubung. Tautan token lama tetap bekerja.
+              </p>
+            )}
+          </form>
           <Button
             variant="ghost"
             size="sm"

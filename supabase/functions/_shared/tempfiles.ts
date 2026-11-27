@@ -87,6 +87,66 @@ export const SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 export const isShareToken = (v: unknown): v is string =>
   typeof v === 'string' && SHARE_TOKEN_RE.test(v);
 
+/**
+ * Nama custom (slug) tautan publik: /unduh/<slug> dan /snippet/<slug>. Huruf kecil, angka, dan
+ * tanda hubung di tengah; 3–60 karakter. Slug adalah alias: token lama tetap berlaku.
+ */
+export const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const isSlug = (v: unknown): v is string =>
+  typeof v === 'string' && v.length >= 3 && v.length <= 60 && SLUG_RE.test(v);
+
+/** Kata yang tidak boleh jadi slug: jalur aplikasi dan kata yang menyesatkan penerima tautan. */
+export const RESERVED_SLUGS = new Set([
+  'unduh',
+  'snippet',
+  'berkas',
+  'bagikan',
+  'vault',
+  'masuk',
+  'login',
+  'admin',
+  'api',
+  'taskify',
+  'tasklfy',
+  'www',
+  'baru',
+  'edit',
+  'hapus',
+  'pengaturan',
+  'sandi',
+  'jurnal',
+  'keuangan',
+  'catatan',
+  'tugas',
+  'kalender',
+  'sampah',
+  'review',
+  'musik',
+  'tiktok',
+]);
+
+/** Alasan slug ditolak (pesan untuk pengguna), atau null bila formatnya sah. */
+export function slugFormatError(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length === 0) return 'Nama tautan wajib diisi';
+  if (v.length < 3) return 'Nama tautan minimal 3 karakter';
+  if (v.length > 60) return 'Nama tautan maksimal 60 karakter';
+  if (!SLUG_RE.test(v))
+    return 'Nama tautan hanya boleh huruf kecil, angka, dan tanda hubung di tengah';
+  if (RESERVED_SLUGS.has(v)) return 'Nama tautan itu dicadangkan, pilih nama lain';
+  return null;
+}
+
+/** Saran nama pengganti saat slug sudah dipakai: slug-2, slug-3, … (tetap dalam batas 60). */
+export function suggestSlug(slug: string, taken: (candidate: string) => boolean): string {
+  for (let n = 2; n < 1000; n++) {
+    const suffix = `-${n}`;
+    const base = slug.slice(0, 60 - suffix.length).replace(/-+$/, '');
+    const candidate = `${base}${suffix}`;
+    if (!taken(candidate)) return candidate;
+  }
+  return `${slug.slice(0, 55)}-baru`;
+}
+
 export function newShareToken(random: (n: number) => Uint8Array): string {
   const bytes = random(32);
   let bin = '';
@@ -125,10 +185,12 @@ export function attachmentDisposition(name: string): string {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
-/** Ambil token dari path GET publik `/tempfiles/d/<token>`. */
+/** Ambil token atau slug dari path GET publik `/tempfiles/d/<token|slug>`. */
 export function tokenFromPath(pathname: string): string | null {
-  const m = /\/d\/([A-Za-z0-9_-]{43})\/?$/.exec(pathname);
-  return m ? m[1]! : null;
+  const m = /\/d\/([A-Za-z0-9_-]{1,60})\/?$/.exec(pathname);
+  if (!m) return null;
+  const v = m[1]!;
+  return isShareToken(v) || isSlug(v) ? v : null;
 }
 
 /**
@@ -151,7 +213,7 @@ export async function checkedPublicDownload<R extends { id: string; etag: string
     verify: (row: R) => Promise<void>;
   },
 ): Promise<R | null> {
-  if (!isShareToken(token)) return null;
+  if (!isShareToken(token) && !isSlug(token)) return null;
   const row = await deps.resolve(token, false);
   if (!row) return null;
   await deps.verify(row);
@@ -169,6 +231,8 @@ export const TEMPFILE_ERROR = {
   expired: 'TF003',
   sizeMismatch: 'TF004',
   invalid: 'TF005',
+  slugTaken: 'TF006',
+  slugInvalid: 'TF007',
 } as const;
 
 /** Status HTTP untuk kode error di atas. */
@@ -178,6 +242,8 @@ export const TEMPFILE_ERROR_STATUS: Record<string, number> = {
   TF003: 410,
   TF004: 422,
   TF005: 400,
+  TF006: 409,
+  TF007: 400,
 };
 
 /**

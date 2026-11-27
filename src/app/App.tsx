@@ -9,13 +9,21 @@ import { AuthProvider } from '@/features/auth/AuthProvider';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { MfaScreen } from '@/features/auth/MfaScreen';
 import { LockGate } from '@/features/lock/LockGate';
-import { isPublicDownloadPath, shareTokenFromPath } from '@/features/tempfiles/tempfile-limits';
+import {
+  isPublicDownloadPath,
+  isPublicSnippetPath,
+  shareKeyFromPath,
+  snippetSlugFromPath,
+} from '@/features/tempfiles/tempfile-limits';
 import { ThemeProvider } from '@/features/theme/ThemeProvider';
 import { isEnvReady } from '@/lib/env';
 import { router } from './router';
 
 const PublicFilePage = lazy(() =>
   import('@/features/tempfiles/PublicFilePage').then((m) => ({ default: m.PublicFilePage })),
+);
+const PublicSnippetPage = lazy(() =>
+  import('@/features/vault/PublicSnippetPage').then((m) => ({ default: m.PublicSnippetPage })),
 );
 
 /**
@@ -35,7 +43,11 @@ export function App() {
           <SetupRequired />
         ) : isPublicDownloadPath(path) ? (
           <Suspense fallback={<SplashScreen message="Memuat…" />}>
-            <PublicFilePage token={shareTokenFromPath(path)} />
+            <PublicFilePage token={shareKeyFromPath(path)} />
+          </Suspense>
+        ) : isPublicSnippetPath(path) ? (
+          <Suspense fallback={<SplashScreen message="Memuat…" />}>
+            <PublicSnippetPage slug={snippetSlugFromPath(path)} />
           </Suspense>
         ) : (
           <AuthProvider>

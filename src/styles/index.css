@@ -655,6 +655,19 @@ input:-webkit-autofill:focus {
   --unduh-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
 }
 
+/* Halaman snippet publik: bahasa visual yang sama, aksen modul Vault Kode APK */
+.snippet-page {
+  --unduh-accent: #3f55a0;
+  --unduh-on-accent: #ffffff;
+  --unduh-accent-soft: #e3e8f8;
+}
+
+.dark .snippet-page {
+  --unduh-accent: #a9b8f0;
+  --unduh-on-accent: #1a2340;
+  --unduh-accent-soft: #2a3352;
+}
+
 .unduh-page {
   background: var(--unduh-bg);
   color: var(--unduh-fg);

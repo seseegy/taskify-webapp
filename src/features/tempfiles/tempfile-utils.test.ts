@@ -13,8 +13,12 @@ import {
   mergeOverlay,
   quotaProblem,
   settledOverlayIds,
+  shareKey,
+  shareKeyFromPath,
   shareTokenFromPath,
   shareUrl,
+  slugFormatError,
+  snippetSlugFromPath,
   TEMP_QUOTA_BYTES,
   usedBytes,
 } from './tempfile-utils';
@@ -35,6 +39,7 @@ const row = (over: Partial<TempFile> = {}): TempFile => ({
   status: 'ready',
   etag: null,
   share_token: 'x'.repeat(43),
+  slug: null,
   is_public: 1,
   expires_at: null,
   download_count: 0,
@@ -108,6 +113,22 @@ describe('status & tautan', () => {
     expect(directDownloadUrl('https://p.supabase.co/', t)).toBe(
       `https://p.supabase.co/functions/v1/tempfiles/d/${t}`,
     );
+  });
+
+  it('slug: format, kata cadangan, kunci tautan, dan path publik', () => {
+    expect(slugFormatError('laporan-november')).toBeNull();
+    expect(slugFormatError('ab')).toContain('minimal 3');
+    expect(slugFormatError('Nama Besar')).toContain('huruf kecil');
+    expect(slugFormatError('-awalan')).toContain('huruf kecil');
+    expect(slugFormatError('unduh')).toContain('dicadangkan');
+    expect(shareKey(row({ slug: 'laporan-november' }))).toBe('laporan-november');
+    expect(shareKey(row())).toBe('x'.repeat(43));
+    expect(shareKeyFromPath('/unduh/laporan-november')).toBe('laporan-november');
+    expect(shareKeyFromPath(`/unduh/${'x'.repeat(43)}`)).toBe('x'.repeat(43));
+    expect(shareKeyFromPath('/unduh/pendek')).toBe('pendek');
+    expect(shareKeyFromPath('/unduh/AB')).toBeNull();
+    expect(snippetSlugFromPath('/snippet/fetch-timeout')).toBe('fetch-timeout');
+    expect(snippetSlugFromPath('/snippet/AB')).toBeNull();
   });
 
   it('label masa berlaku: menit, jam, hari, tanpa batas, kedaluwarsa', () => {

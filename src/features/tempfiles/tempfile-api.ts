@@ -74,6 +74,17 @@ export const deleteFile = (id: string) => call<{ ok: true }>({ action: 'delete',
 export const ownerDownloadUrl = async (id: string) =>
   (await call<{ url: string }>({ action: 'download', id })).url;
 
+export interface SlugCheck {
+  available: boolean;
+  suggestion?: string;
+  error?: string;
+}
+
+export const checkSlug = (slug: string) => call<SlugCheck>({ action: 'checkSlug', slug });
+
+export const setSlug = async (id: string, slug: string | null) =>
+  toLocalRow((await call<{ file: ServerFile }>({ action: 'setSlug', id, slug })).file);
+
 // ----------------------------------------------------------------------------- publik
 export interface PublicFileInfo {
   file_name: string;

@@ -1,12 +1,20 @@
-import { Eye, Pencil, Star, Trash2 } from 'lucide-react';
-import { useState, type KeyboardEvent } from 'react';
+import { Check, Copy, Eye, Link2, Pencil, Star, Trash2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { CodeBlock } from '@/components/ui/CodeBlock';
+import { askConfirm } from '@/components/ui/confirm-store';
 import { Listbox } from '@/components/ui/Listbox';
 import { Input, Label } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
 import { useSheetDirty } from '@/components/ui/sheet-dirty';
 import { toast } from '@/components/ui/toast-store';
+import { slugFormatError, snippetShareUrl } from '@/features/tempfiles/tempfile-utils';
+import {
+  checkSnippetSlug,
+  getSnippetPublic,
+  revokeSnippetPublic,
+  setSnippetPublic,
+} from '../snippet-api';
 import type { Snippet } from '@/db/schema';
 import { LinksPanel } from '@/features/links/LinksPanel';
 import { TagPicker } from '@/features/tags/TagPicker';
@@ -14,6 +22,182 @@ import { LANGUAGES } from '@/lib/prism';
 import { cn } from '@/lib/utils';
 import { useVaultActions } from '../vault-data';
 import { CopySnippet } from './CopySnippet';
+
+/** Tautan publik snippet: /snippet/<nama-custom>, bisa dicabut seketika. */
+function PublicLinkSection({ snippetId }: { snippetId: string }) {
+  const [slug, setSlug] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [input, setInput] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    getSnippetPublic(snippetId)
+      .then((s) => {
+        if (!alive) return;
+        setSlug(s);
+        setInput(s ?? '');
+        setLoaded(true);
+      })
+      .catch(() => alive && setLoaded(true));
+    return () => {
+      alive = false;
+    };
+  }, [snippetId]);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    const candidate = input.trim().toLowerCase();
+    const formatError = slugFormatError(candidate);
+    if (formatError) {
+      setError(formatError);
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const check = await checkSnippetSlug(candidate);
+      if (!check.available) {
+        if (check.error) {
+          setError(check.error);
+          return;
+        }
+        const suggestion = check.suggestion ?? `${candidate}-2`;
+        const useSuggestion = await askConfirm({
+          title: `Nama “${candidate}” sudah dipakai`,
+          description: `Nama itu sudah digunakan snippet lain. Pakai “${suggestion}” sekarang, atau edit lagi namanya.`,
+          confirmLabel: `Pakai ${suggestion}`,
+          cancelLabel: 'Edit lagi',
+        });
+        if (!useSuggestion) {
+          document.getElementById('sn-slug')?.focus();
+          return;
+        }
+        setSlug(await setSnippetPublic(snippetId, suggestion));
+        setInput(suggestion);
+        toast('Tautan publik disimpan', { tone: 'success' });
+        return;
+      }
+      setSlug(await setSnippetPublic(snippetId, candidate));
+      toast('Tautan publik disimpan', { tone: 'success' });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Gagal menyimpan tautan.', { tone: 'danger' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revoke = async () => {
+    const ok = await askConfirm({
+      title: 'Cabut tautan publik?',
+      description: 'Tautan langsung berhenti bekerja untuk siapa pun yang sudah menerimanya.',
+      confirmLabel: 'Cabut tautan',
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await revokeSnippetPublic(snippetId);
+      setSlug(null);
+      setInput('');
+      toast('Tautan publik dicabut', { tone: 'success' });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Gagal mencabut tautan.', { tone: 'danger' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const url = slug ? snippetShareUrl(location.origin, slug) : null;
+
+  return (
+    <section aria-labelledby="sn-public" className="space-y-2 rounded-2xl border border-line p-3.5">
+      <h3 id="sn-public" className="flex items-center gap-2 text-sm font-semibold">
+        <Link2 className="size-4" aria-hidden="true" /> Tautan publik
+      </h3>
+      {!loaded ? (
+        <p className="text-xs text-muted">Memuat keadaan tautan…</p>
+      ) : (
+        <>
+          {url && (
+            <div className="flex gap-2">
+              <Input
+                readOnly
+                value={url}
+                aria-label="Tautan publik snippet"
+                onFocus={(e) => e.currentTarget.select()}
+                className="min-w-0 flex-1 font-mono text-xs"
+              />
+              <Button
+                variant="secondary"
+                aria-label="Salin tautan"
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(url)
+                    .then(() => {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    })
+                    .catch(() =>
+                      toast('Tidak bisa menyalin otomatis.', { tone: 'danger' }),
+                    );
+                }}
+              >
+                {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+              </Button>
+            </div>
+          )}
+          <form onSubmit={(e) => void save(e)} className="space-y-1.5">
+            <Label htmlFor="sn-slug">Nama custom tautan</Label>
+            <div className="flex gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                <span className="shrink-0 text-xs text-muted">/snippet/</span>
+                <Input
+                  id="sn-slug"
+                  value={input}
+                  maxLength={60}
+                  placeholder="mis. fetch-timeout"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  onChange={(e) => {
+                    setInput(e.target.value);
+                    setError(null);
+                  }}
+                  className="min-w-0 flex-1 font-mono text-xs"
+                />
+              </div>
+              <Button
+                type="submit"
+                variant="secondary"
+                disabled={busy || input.trim() === (slug ?? '')}
+                loading={busy}
+              >
+                {slug ? 'Ganti' : 'Buat tautan'}
+              </Button>
+              {slug && (
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => void revoke()}>
+                  Cabut
+                </Button>
+              )}
+            </div>
+            {error ? (
+              <p role="alert" className="text-xs text-danger">
+                {error}
+              </p>
+            ) : (
+              <p className="text-xs text-muted">
+                Siapa pun yang punya tautan bisa membaca snippet ini tanpa login. Perubahan kode
+                langsung terlihat.
+              </p>
+            )}
+          </form>
+        </>
+      )}
+    </section>
+  );
+}
 
 /** Panel buat/ubah snippet. `snippet` undefined + open = snippet baru. */
 export function SnippetSheet({
@@ -175,6 +359,8 @@ function SnippetForm({
           </div>
         )}
       </div>
+
+      {snippet && <PublicLinkSection snippetId={snippet.id} />}
 
       {snippet ? (
         <div className="grid gap-4 sm:grid-cols-2">

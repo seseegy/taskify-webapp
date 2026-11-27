@@ -13,8 +13,13 @@ export {
   DEFAULT_EXPIRY,
   EXPIRY_CHOICES,
   isPublicDownloadPath,
+  isPublicSnippetPath,
+  isSlug,
   PENDING_HOLD_MS,
+  shareKeyFromPath,
   shareTokenFromPath,
+  slugFormatError,
+  snippetSlugFromPath,
   TEMP_QUOTA_BYTES,
   type ExpiryOption,
 } from './tempfile-limits';
@@ -48,9 +53,16 @@ export function fileState(f: Row, nowMs: number): TempFileState {
 export const isShareable = (f: Row, nowMs: number) =>
   f.is_public === 1 && fileState(f, nowMs) === 'ready';
 
-/** Halaman publik di aplikasi ini: `/unduh/<token>`. */
+/** Halaman publik di aplikasi ini: `/unduh/<slug|token>`. */
 export const shareUrl = (origin: string, token: string) =>
   `${origin.replace(/\/+$/, '')}/unduh/${token}`;
+
+/** Kunci tautan yang ditampilkan: nama custom bila ada, selain itu token. */
+export const shareKey = (f: Pick<TempFile, 'slug' | 'share_token'>) => f.slug ?? f.share_token;
+
+/** Halaman publik snippet: `/snippet/<slug>`. */
+export const snippetShareUrl = (origin: string, slug: string) =>
+  `${origin.replace(/\/+$/, '')}/snippet/${slug}`;
 
 /** URL unduhan langsung (Edge Function, tanpa login) untuk token. */
 export const directDownloadUrl = (supabaseUrl: string, token: string) =>
@@ -147,6 +159,8 @@ const ERROR_MESSAGE: Record<string, string> = {
   TF003: 'Berkas sudah kedaluwarsa.',
   TF004: 'Unggahan tidak lengkap. Coba unggah ulang.',
   TF005: 'Permintaan tidak valid.',
+  TF006: 'Nama tautan sudah dipakai.',
+  TF007: 'Nama tautan tidak valid.',
 };
 export const tempfileErrorMessage = (code: string | undefined, fallback: string) =>
   (code && ERROR_MESSAGE[code]) || fallback;

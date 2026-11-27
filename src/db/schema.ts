@@ -404,6 +404,8 @@ export const tempFiles = sqliteTable('temp_files', {
   /** ETag objek R2 saat unggahan diperiksa (diisi server). */
   etag: text('etag'),
   share_token: text('share_token').notNull(),
+  /** Nama custom tautan publik (/unduh/<slug>); null = pakai token. Diisi server. */
+  slug: text('slug'),
   is_public: integer('is_public').notNull(),
   /** null = tanpa batas waktu */
   expires_at: text('expires_at'),

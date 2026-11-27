@@ -35,6 +35,7 @@ import {
   fileState,
   isShareable,
   quotaProblem,
+  shareKey,
   shareUrl,
   TEMP_QUOTA_BYTES,
   usedBytes,
@@ -294,7 +295,7 @@ function FileRow({ file, now, onOpen }: { file: TempFile; now: number; onOpen: (
   const shareable = isShareable(file, now);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(shareUrl(location.origin, file.share_token));
+      await navigator.clipboard.writeText(shareUrl(location.origin, shareKey(file)));
       toast('Tautan disalin', { tone: 'success' });
     } catch {
       toast('Tidak bisa menyalin. Buka detail berkas untuk menyalin manual.', { tone: 'danger' });

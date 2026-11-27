@@ -24,6 +24,71 @@ export function shareTokenFromPath(pathname: string): string | null {
 }
 
 /**
+ * Nama custom (slug) tautan publik: /unduh/<slug> dan /snippet/<slug>. Sama persis dengan
+ * supabase/functions/_shared/tempfiles.ts dan migrasi …_public_slugs.sql.
+ */
+export const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const isSlug = (v: unknown): v is string =>
+  typeof v === 'string' && v.length >= 3 && v.length <= 60 && SLUG_RE.test(v);
+
+export const RESERVED_SLUGS = new Set([
+  'unduh',
+  'snippet',
+  'berkas',
+  'bagikan',
+  'vault',
+  'masuk',
+  'login',
+  'admin',
+  'api',
+  'taskify',
+  'tasklfy',
+  'www',
+  'baru',
+  'edit',
+  'hapus',
+  'pengaturan',
+  'sandi',
+  'jurnal',
+  'keuangan',
+  'catatan',
+  'tugas',
+  'kalender',
+  'sampah',
+  'review',
+  'musik',
+  'tiktok',
+]);
+
+/** Alasan slug ditolak (pesan untuk pengguna), atau null bila formatnya sah. */
+export function slugFormatError(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length === 0) return 'Nama tautan wajib diisi';
+  if (v.length < 3) return 'Nama tautan minimal 3 karakter';
+  if (v.length > 60) return 'Nama tautan maksimal 60 karakter';
+  if (!SLUG_RE.test(v))
+    return 'Nama tautan hanya boleh huruf kecil, angka, dan tanda hubung di tengah';
+  if (RESERVED_SLUGS.has(v)) return 'Nama tautan itu dicadangkan, pilih nama lain';
+  return null;
+}
+
+/** Slug atau token di path halaman publik `/unduh/<slug|token>`; null bila tidak sah. */
+export function shareKeyFromPath(pathname: string): string | null {
+  const m = /^\/unduh\/([A-Za-z0-9_-]{1,60})\/?$/.exec(pathname);
+  if (!m) return null;
+  const v = m[1]!;
+  return /^[A-Za-z0-9_-]{43}$/.test(v) || isSlug(v) ? v : null;
+}
+
+/** Slug di path halaman publik snippet `/snippet/<slug>`; null bila tidak sah. */
+export function snippetSlugFromPath(pathname: string): string | null {
+  const m = /^\/snippet\/([a-z0-9-]{1,60})\/?$/.exec(pathname);
+  return m && isSlug(m[1]) ? m[1]! : null;
+}
+
+/** Semua path di bawah `/snippet` adalah halaman publik, sama seperti `/unduh`. */
+export const isPublicSnippetPath = (pathname: string) => /^\/snippet(\/|$)/.test(pathname);
+
+/**
  * Semua path di bawah `/unduh` adalah halaman publik — termasuk tautan yang terpotong/rusak saat
  * disalin. Penerima tautan tidak boleh mendarat di layar login aplikasi pribadi; mereka cukup
  * melihat "Berkas tidak tersedia".
