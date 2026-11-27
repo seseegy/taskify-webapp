@@ -11,7 +11,7 @@ import {
 import { cn } from '@/lib/utils';
 import { fileKind, type FileKind } from './tempfile-utils';
 
-function KindIcon({ kind, className }: { kind: FileKind; className: string }) {
+export function KindIcon({ kind, className }: { kind: FileKind; className: string }) {
   switch (kind) {
     case 'image':
       return <FileImage className={className} />;
