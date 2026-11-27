@@ -124,7 +124,8 @@ describe('Edge Function tempfiles · aturan murni', () => {
     const t = 'a'.repeat(43);
     expect(tokenFromPath(`/tempfiles/d/${t}`)).toBe(t);
     expect(tokenFromPath(`/functions/v1/tempfiles/d/${t}/`)).toBe(t);
-    expect(tokenFromPath(`/tempfiles/d/${t}x`)).toBeNull();
+    expect(tokenFromPath(`/tempfiles/d/${t}X`)).toBeNull();
+    expect(tokenFromPath('/tempfiles/d/laporan-november')).toBe('laporan-november');
     expect(tokenFromPath('/tempfiles')).toBeNull();
     expect(shareTokenFromPath(`/unduh/${t}`)).toBe(t);
     expect(shareTokenFromPath(`/unduh/${t}/`)).toBe(t);
@@ -200,7 +201,7 @@ describe('checkedPublicDownload · periksa dulu, baru hitung', () => {
   it('token tidak valid: tidak menyentuh database', async () => {
     const r = fakeResolve({ peek: row });
     expect(
-      await checkedPublicDownload('pendek', true, { resolve: r.resolve, verify: ok }),
+      await checkedPublicDownload('pen_ek', true, { resolve: r.resolve, verify: ok }),
     ).toBeNull();
     expect(await checkedPublicDownload(null, true, { resolve: r.resolve, verify: ok })).toBeNull();
     expect(r.calls).toEqual([]);

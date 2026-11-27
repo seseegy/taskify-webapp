@@ -301,7 +301,7 @@ describe('lampiran · pembersihan memakai waktu server (received_at)', () => {
 // Keselarasan: aturan "ubah di tiga tempat" (migrasi, sync-config, schema.ts) + publication + ekspor
 // -----------------------------------------------------------------------------------------
 describe('keselarasan skema Postgres ↔ klien ↔ sync ↔ ekspor', () => {
-  const SERVER_ONLY = ['push_subscriptions', 'task_reminder_log'];
+  const SERVER_ONLY = ['push_subscriptions', 'task_reminder_log', 'public_snippets'];
 
   const pgTables = async () => {
     const rowsT = await rows<{ table_name: string }>(
@@ -1952,6 +1952,7 @@ describe('Berkas publik · temp_files', () => {
         'temp_file_mark_deleted',
         'temp_file_reserve',
         'temp_file_resolve',
+        'temp_file_set_slug',
         'temp_file_update',
         'temp_files_purge',
         'temp_files_quota_bytes',
