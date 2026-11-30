@@ -5,6 +5,7 @@ import { useUser } from '@/features/auth/auth-context';
 import { clearDeviceData } from '@/features/settings/clear-device-data';
 import { connector } from './connector';
 import { openDatabase, type DatabaseHandle } from './database';
+import { describeDatabaseError } from './database-error';
 import { DatabaseContext } from './database-context';
 import { mustWipeFor, readDbOwner, wipeLocalDatabase, writeDbOwner } from './local-reset';
 
@@ -19,6 +20,7 @@ import { mustWipeFor, readDbOwner, wipeLocalDatabase, writeDbOwner } from './loc
 export function PowerSyncProvider({ children }: { children: ReactNode }) {
   const [handle, setHandle] = useState<DatabaseHandle | null>(null);
   const [error, setError] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const userId = useUser().id;
 
   useEffect(() => {
@@ -51,16 +53,22 @@ export function PowerSyncProvider({ children }: { children: ReactNode }) {
       if (opened) void opened.powerSync.disconnect();
     };
     // userId sengaja tidak memicu ulang: App memasang provider dengan key = user, jadi akun lain
-    // selalu berarti mount baru.
+    // selalu berarti mount baru. `attempt` adalah percobaan ulang manual dari layar error.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [attempt]);
 
   if (error) {
     return (
       <SplashScreen
         title="Database lokal gagal dibuka"
-        message={error.message}
-        action={{ label: 'Muat ulang', onClick: () => location.reload() }}
+        message={describeDatabaseError(error)}
+        action={{
+          label: 'Coba lagi',
+          onClick: () => {
+            setError(null);
+            setAttempt((a) => a + 1);
+          },
+        }}
       />
     );
   }
