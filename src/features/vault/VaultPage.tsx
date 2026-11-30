@@ -214,7 +214,7 @@ function SnippetCard({
   tags,
   onOpen,
 }: {
-  snippet: Snippet;
+  snippet: Snippet & { file_count?: number };
   tags?: { id: string; name: string; color: string | null }[];
   onOpen: () => void;
 }) {
@@ -261,6 +261,7 @@ function SnippetCard({
       </button>
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge>{languageLabel(snippet.language)}</Badge>
+        {(snippet.file_count ?? 1) > 1 && <Badge>{snippet.file_count} berkas</Badge>}
         {tags?.map((t) => (
           <TagChip key={t.id} tag={t} size="sm" />
         ))}

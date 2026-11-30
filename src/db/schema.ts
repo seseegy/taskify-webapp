@@ -267,11 +267,27 @@ export const snippets = sqliteTable('snippets', {
   ...base(),
   ...softDelete(),
   title: text('title').notNull(),
+  // Cermin berkas pertama (trigger server) — sumber isi sebenarnya snippet_files.
   language: text('language').notNull(),
   code: text('code').notNull(),
   description: text('description'),
   is_favorite: integer('is_favorite').notNull(),
 });
+
+/** Berkas di dalam snippet (snippet multi-berkas ala Gist). */
+export const snippetFiles = sqliteTable(
+  'snippet_files',
+  {
+    ...base(),
+    ...softDelete(),
+    snippet_id: text('snippet_id').notNull(),
+    name: text('name').notNull(),
+    language: text('language').notNull(),
+    code: text('code').notNull(),
+    position: real('position').notNull(),
+  },
+  (t) => [index('snippet_files_snippet').on(t.snippet_id, t.position)],
+);
 
 export const codeProjects = sqliteTable('code_projects', {
   ...base(),
@@ -479,6 +495,7 @@ export const drizzleSchema = {
   transactions,
   budgets,
   snippets,
+  snippetFiles,
   codeProjects,
   attachments,
   pwKeys,
@@ -520,6 +537,7 @@ export type Wallet = typeof wallets.$inferSelect;
 export type Category = typeof categories.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;
 export type Snippet = typeof snippets.$inferSelect;
+export type SnippetFile = typeof snippetFiles.$inferSelect;
 export type CodeProject = typeof codeProjects.$inferSelect;
 export type Attachment = typeof attachments.$inferSelect;
 export type UserSettings = typeof userSettings.$inferSelect;

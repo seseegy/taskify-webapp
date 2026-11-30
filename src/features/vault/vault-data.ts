@@ -4,7 +4,14 @@ import { useMemo } from 'react';
 import { toast } from '@/components/ui/toast-store';
 import { useDatabase } from '@/db/database-context';
 import { softDeleted, touch, withMeta } from '@/db/mutations';
-import { codeProjects, snippets, type CodeProject, type Snippet } from '@/db/schema';
+import {
+  codeProjects,
+  snippetFiles,
+  snippets,
+  type CodeProject,
+  type Snippet,
+  type SnippetFile,
+} from '@/db/schema';
 import { useUser } from '@/features/auth/auth-context';
 import { clip, LIMITS } from '@/lib/limits';
 
@@ -15,15 +22,23 @@ export interface SnippetFilter {
   favorites?: boolean;
 }
 
+export interface SnippetRow extends Snippet {
+  file_count: number;
+}
+
 export function useSnippets(f: SnippetFilter) {
   const search = f.search?.trim().toLowerCase() ?? '';
-  const { data, isLoading } = useQuery<Snippet>(
-    `SELECT * FROM snippets
-      WHERE deleted_at IS NULL
-        AND (?1 IS NULL OR language = ?1)
-        AND (?2 = 0 OR is_favorite = 1)
-        AND (?3 = '' OR LOWER(title || ' ' || COALESCE(description, '') || ' ' || code) LIKE '%' || ?3 || '%')
-      ORDER BY is_favorite DESC, updated_at DESC`,
+  const { data, isLoading } = useQuery<SnippetRow>(
+    `SELECT s.*,
+            (SELECT COUNT(*) FROM snippet_files f WHERE f.snippet_id = s.id AND f.deleted_at IS NULL) AS file_count
+       FROM snippets s
+      WHERE s.deleted_at IS NULL
+        AND (?1 IS NULL OR s.language = ?1)
+        AND (?2 = 0 OR s.is_favorite = 1)
+        AND (?3 = '' OR LOWER(s.title || ' ' || COALESCE(s.description, '') || ' ' || s.code) LIKE '%' || ?3 || '%'
+             OR EXISTS (SELECT 1 FROM snippet_files f WHERE f.snippet_id = s.id AND f.deleted_at IS NULL
+                         AND LOWER(f.name || ' ' || f.code) LIKE '%' || ?3 || '%'))
+      ORDER BY s.is_favorite DESC, s.updated_at DESC`,
     [f.language ?? null, f.favorites ? 1 : 0, search],
   );
   return { snippets: data, isLoading };
@@ -32,6 +47,17 @@ export function useSnippets(f: SnippetFilter) {
 export function useSnippet(id: string | null) {
   const { data } = useQuery<Snippet>('SELECT * FROM snippets WHERE id = ?1', [id ?? '']);
   return data[0];
+}
+
+/** Berkas hidup satu snippet, terurut posisi. */
+export function useSnippetFiles(id: string | null) {
+  const { data, isLoading } = useQuery<SnippetFile>(
+    `SELECT * FROM snippet_files
+      WHERE snippet_id = ?1 AND deleted_at IS NULL
+      ORDER BY position, created_at, id`,
+    [id ?? ''],
+  );
+  return { files: data, isLoading };
 }
 
 export function useSnippetLanguages() {
@@ -101,26 +127,79 @@ export function useVaultActions() {
         .where(eq(codeProjects.id, id));
     };
     return {
+      /**
+       * Simpan snippet beserta berkasnya dalam satu transaksi: berkas yang tidak lagi
+       * ada di daftar di-soft-delete, sisanya di-upsert dengan posisi sesuai urutan.
+       * Kolom lama language/code dicerminkan dari berkas pertama (trigger server juga
+       * menjaganya, cermin lokal membuat daftar langsung benar sebelum sinkron).
+       */
       async saveSnippet(v: {
         id?: string;
         title: string;
-        language: string;
-        code: string;
         description: string | null;
+        files: { id?: string; name: string; language: string; code: string }[];
       }) {
+        const files = v.files.slice(0, 20).map((f, i) => ({
+          id: f.id,
+          name: clip(f.name.trim() || `berkas-${i + 1}.txt`, 120),
+          language: f.language || 'plaintext',
+          code: f.code.slice(0, 262144),
+          position: i,
+        }));
+        const first = files[0] ?? { language: 'plaintext', code: '' };
         const values = {
           title: clip(v.title.trim(), LIMITS.snippetTitle),
-          language: v.language,
-          code: v.code,
+          language: first.language,
+          code: first.code,
           description: v.description?.trim() || null,
         };
-        if (v.id) {
-          await db.update(snippets).set(touch(values)).where(eq(snippets.id, v.id));
-          return v.id;
-        }
-        const row = withMeta(userId, { ...values, is_favorite: 0 });
-        await db.insert(snippets).values(row);
-        return row.id;
+        return db.transaction(async (tx) => {
+          let snippetId = v.id;
+          if (snippetId) {
+            await tx.update(snippets).set(touch(values)).where(eq(snippets.id, snippetId));
+          } else {
+            const row = withMeta(userId, { ...values, is_favorite: 0, deleted_at: null });
+            await tx.insert(snippets).values(row);
+            snippetId = row.id;
+          }
+          const keep = new Set(files.map((f) => f.id).filter(Boolean));
+          const existing = await tx
+            .select({ id: snippetFiles.id })
+            .from(snippetFiles)
+            .where(eq(snippetFiles.snippet_id, snippetId));
+          for (const old of existing) {
+            if (!keep.has(old.id))
+              await tx.update(snippetFiles).set(softDeleted()).where(eq(snippetFiles.id, old.id));
+          }
+          for (const f of files) {
+            if (f.id) {
+              await tx
+                .update(snippetFiles)
+                .set(
+                  touch({
+                    name: f.name,
+                    language: f.language,
+                    code: f.code,
+                    position: f.position,
+                    deleted_at: null,
+                  }),
+                )
+                .where(eq(snippetFiles.id, f.id));
+            } else {
+              await tx.insert(snippetFiles).values(
+                withMeta(userId, {
+                  snippet_id: snippetId,
+                  name: f.name,
+                  language: f.language,
+                  code: f.code,
+                  position: f.position,
+                  deleted_at: null,
+                }),
+              );
+            }
+          }
+          return snippetId;
+        });
       },
       async toggleSnippetFavorite(s: Snippet) {
         await db

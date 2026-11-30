@@ -655,17 +655,66 @@ input:-webkit-autofill:focus {
   --unduh-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
 }
 
-/* Halaman snippet publik: bahasa visual yang sama, aksen modul Vault Kode APK */
+/* Halaman snippet publik: token PERSIS palet APK (Palette.kt, tema "Kertas & Tinta")
+   + aksen modul Vault Kode (TaskifyModule.kt). */
 .snippet-page {
+  --unduh-bg: #f3eee4;
+  --unduh-card: #faf7f1;
+  --unduh-fg: #1f1c17;
+  --unduh-muted: #5a5348;
   --unduh-accent: #3f55a0;
   --unduh-on-accent: #ffffff;
-  --unduh-accent-soft: #e3e8f8;
+  --unduh-accent-soft: #eee7db;
+  --unduh-rule: #1f1c17;
+  --unduh-rule-soft: #d3caba;
+  --unduh-shadow: 0 1px 2px rgb(31 28 23 / 0.08);
+  --snippet-code-bg: #0e1013;
 }
 
 .dark .snippet-page {
+  --unduh-bg: #121518;
+  --unduh-card: #171b1f;
+  --unduh-fg: #ece5d8;
+  --unduh-muted: #b9b1a3;
   --unduh-accent: #a9b8f0;
   --unduh-on-accent: #1a2340;
-  --unduh-accent-soft: #2a3352;
+  --unduh-accent-soft: #1f252b;
+  --unduh-rule: #ece5d8;
+  --unduh-rule-soft: #3a4148;
+  --unduh-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  --snippet-code-bg: #0e1013;
+}
+
+/* Kartu berkas snippet: permukaan kertas APK, radius besar. */
+.snippet-file {
+  background: var(--unduh-card);
+  border-radius: 22px;
+  box-shadow: var(--unduh-shadow);
+}
+
+.snippet-code {
+  background: var(--snippet-code-bg);
+  border-radius: 14px;
+}
+
+/* Bilah bawah mobile + sheet bagikan (hanya Salin tautan). */
+.snippet-bottombar {
+  background: var(--unduh-card);
+  box-shadow: 0 -1px 8px rgb(0 0 0 / 0.12);
+}
+
+.snippet-sheet {
+  background: var(--unduh-card);
+  color: var(--unduh-fg);
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 -4px 24px rgb(0 0 0 / 0.2);
+}
+
+.snippet-raw {
+  background: var(--unduh-card);
+  color: var(--unduh-fg);
+  border-radius: 20px;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.3);
 }
 
 .unduh-page {

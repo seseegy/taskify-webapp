@@ -16,6 +16,7 @@ export const EXPORT_TABLES = [
   'transactions',
   'budgets',
   'snippets',
+  'snippet_files',
   'code_projects',
   'attachments',
   // Sandi: hanya ciphertext (aman diekspor; tidak bisa dibuka tanpa master password)

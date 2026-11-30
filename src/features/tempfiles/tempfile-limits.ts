@@ -79,10 +79,12 @@ export function shareKeyFromPath(pathname: string): string | null {
   return /^[A-Za-z0-9_-]{43}$/.test(v) || isSlug(v) ? v : null;
 }
 
-/** Slug di path halaman publik snippet `/snippet/<slug>`; null bila tidak sah. */
+/** Kunci di path halaman publik snippet `/snippet/<slug|token rahasia>`; null bila tidak sah. */
 export function snippetSlugFromPath(pathname: string): string | null {
-  const m = /^\/snippet\/([a-z0-9-]{1,60})\/?$/.exec(pathname);
-  return m && isSlug(m[1]) ? m[1]! : null;
+  const m = /^\/snippet\/([A-Za-z0-9_-]{1,60})\/?$/.exec(pathname);
+  if (!m) return null;
+  const v = m[1]!;
+  return /^[A-Za-z0-9_-]{43}$/.test(v) || isSlug(v) ? v : null;
 }
 
 /** Semua path di bawah `/snippet` adalah halaman publik, sama seperti `/unduh`. */

@@ -194,9 +194,8 @@ function TextTargets({
               () =>
                 vault.saveSnippet({
                   title: firstLine,
-                  language: 'plaintext',
-                  code: text,
                   description: url || null,
+                  files: [{ name: 'teks.txt', language: 'plaintext', code: text }],
                 }),
               'Disimpan sebagai snippet',
             )
@@ -273,9 +272,8 @@ function FileTarget({ file, onDone }: { file: SharedFile; onDone: () => void }) 
       } else if (target === 'snippet') {
         await vault.saveSnippet({
           title: f.name,
-          language: languageFromPath(f.name),
-          code: await f.text(),
           description: 'Dibagikan dari aplikasi lain',
+          files: [{ name: f.name, language: languageFromPath(f.name), code: await f.text() }],
         });
         toast('Snippet dibuat', { tone: 'success' });
       } else if (target === 'journal') {

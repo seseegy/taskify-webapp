@@ -301,7 +301,12 @@ describe('lampiran · pembersihan memakai waktu server (received_at)', () => {
 // Keselarasan: aturan "ubah di tiga tempat" (migrasi, sync-config, schema.ts) + publication + ekspor
 // -----------------------------------------------------------------------------------------
 describe('keselarasan skema Postgres ↔ klien ↔ sync ↔ ekspor', () => {
-  const SERVER_ONLY = ['push_subscriptions', 'task_reminder_log', 'public_snippets'];
+  const SERVER_ONLY = [
+    'push_subscriptions',
+    'task_reminder_log',
+    'public_snippets',
+    'snippet_revisions',
+  ];
 
   const pgTables = async () => {
     const rowsT = await rows<{ table_name: string }>(
@@ -1975,5 +1980,138 @@ describe('Berkas publik · temp_files', () => {
     const dupe = token();
     await reserve(u, 1, { token: dupe });
     await expect(reserve(u, 1, { token: dupe })).rejects.toThrow(/duplicate|unique/i);
+  });
+});
+
+// -----------------------------------------------------------------------------------------
+// Vault gist: snippet multi-berkas, visibilitas, revisi
+// -----------------------------------------------------------------------------------------
+describe('Vault gist · snippet multi-berkas & visibilitas', () => {
+  const TOKEN = 'A'.repeat(43);
+  const makeSnippet = async (title = 'Fetch timeout', code = 'await fetch(u)') => {
+    const [s] = await rows<{ id: string }>(
+      `INSERT INTO public.snippets (id, user_id, title, language, code)
+       VALUES (gen_random_uuid(), $1, $2, 'typescript', $3) RETURNING id`,
+      [userId, title, code],
+    );
+    return s!.id;
+  };
+  const addFile = (snippetId: string, name: string, code: string, position = 0) =>
+    rows<{ id: string }>(
+      `INSERT INTO public.snippet_files (id, user_id, snippet_id, name, language, code, position)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'typescript', $4, $5) RETURNING id`,
+      [userId, snippetId, name, code, position],
+    ).then((r) => r[0]!.id);
+  const resolve = (key: string) =>
+    rows<{
+      title: string;
+      visibility: string;
+      files: { name: string; code: string }[];
+      revision_count: number;
+    }>(`SELECT * FROM public.snippet_public_resolve($1)`, [key]);
+
+  it('berkas pertama tercermin ke kolom lama snippets.language/code', async () => {
+    const id = await makeSnippet();
+    await addFile(id, 'main.ts', 'console.log(1)', 1);
+    await addFile(id, 'awal.ts', 'console.log(0)', 0);
+    const [s] = await rows<{ language: string; code: string }>(
+      `SELECT language, code FROM public.snippets WHERE id = $1`,
+      [id],
+    );
+    expect(s).toEqual({ language: 'typescript', code: 'console.log(0)' });
+  });
+
+  it('berkas tidak bisa menempel ke snippet milik user lain', async () => {
+    const other = (
+      await rows<{ id: string }>(`INSERT INTO auth.users DEFAULT VALUES RETURNING id`)
+    )[0]!.id;
+    const id = await makeSnippet();
+    await expect(
+      pg.query(
+        `INSERT INTO public.snippet_files (id, user_id, snippet_id, name) VALUES (gen_random_uuid(), $1, $2, 'x.ts')`,
+        [other, id],
+      ),
+    ).rejects.toThrow(/milik user yang sama/);
+  });
+
+  it('publik: slug menyelesaikan semua berkas terurut; rahasia: hanya token yang menyelesaikan', async () => {
+    const id = await makeSnippet('Dua berkas');
+    await addFile(id, 'b.ts', 'kedua', 1);
+    await addFile(id, 'a.ts', 'pertama', 0);
+    await rows(`SELECT public.snippet_link_set($1, $2, 'public', 'dua-berkas', NULL)`, [
+      userId,
+      id,
+    ]);
+    const pub = await resolve('dua-berkas');
+    expect(pub).toHaveLength(1);
+    expect(pub[0]!.files.map((f) => f.name)).toEqual(['a.ts', 'b.ts']);
+
+    await rows(`SELECT public.snippet_link_set($1, $2, 'secret', NULL, $3)`, [userId, id, TOKEN]);
+    expect(await resolve('dua-berkas')).toEqual([]);
+    const sec = await resolve(TOKEN);
+    expect(sec[0]!.visibility).toBe('secret');
+
+    await rows(`SELECT public.snippet_link_set($1, $2, 'private', NULL, NULL)`, [userId, id]);
+    expect(await resolve(TOKEN)).toEqual([]);
+  });
+
+  it('slug yang sudah dipakai snippet lain ditolak TF006', async () => {
+    const a = await makeSnippet('Satu');
+    const b = await makeSnippet('Dua');
+    await rows(`SELECT public.snippet_link_set($1, $2, 'public', 'sudah-dipakai', NULL)`, [
+      userId,
+      a,
+    ]);
+    await expect(
+      rows(`SELECT public.snippet_link_set($1, $2, 'public', 'sudah-dipakai', NULL)`, [userId, b]),
+    ).rejects.toMatchObject({ code: 'TF006' });
+  });
+
+  it('revisi tercatat saat isi berubah, tidak saat favorit diganti; pulihkan mengembalikan isi', async () => {
+    const id = await makeSnippet('Revisi');
+    const f = await addFile(id, 'r.ts', 'versi satu');
+    const count = async () =>
+      (
+        await rows<{ n: number }>(
+          `SELECT count(*)::int AS n FROM public.snippet_revisions WHERE snippet_id = $1`,
+          [id],
+        )
+      )[0]!.n;
+    const afterCreate = await count();
+    expect(afterCreate).toBeGreaterThanOrEqual(1);
+
+    await pg.query(`UPDATE public.snippets SET is_favorite = true WHERE id = $1`, [id]);
+    expect(await count()).toBe(afterCreate);
+
+    await pg.query(`UPDATE public.snippet_files SET code = 'versi dua' WHERE id = $1`, [f]);
+    expect(await count()).toBe(afterCreate + 1);
+
+    const revs = await rows<{ id: string }>(`SELECT * FROM public.snippet_revisions_list($1, $2)`, [
+      userId,
+      id,
+    ]);
+    // Urutan terbaru dulu: [versi dua, versi satu, snippet kosong saat dibuat]
+    const versiSatu = revs[1]!;
+    await rows(`SELECT public.snippet_revision_restore($1, $2, $3)`, [userId, id, versiSatu.id]);
+    const files = await rows<{ code: string }>(
+      `SELECT code FROM public.snippet_files WHERE snippet_id = $1 AND deleted_at IS NULL`,
+      [id],
+    );
+    expect(files).toEqual([{ code: 'versi satu' }]);
+  });
+
+  it('fungsi gist hanya bisa dipanggil service_role', async () => {
+    for (const fn of [
+      'public.snippet_link_set(uuid, uuid, text, text, text)',
+      'public.snippet_public_resolve(text)',
+      'public.snippet_revisions_list(uuid, uuid)',
+      'public.snippet_revision_restore(uuid, uuid, uuid)',
+    ]) {
+      const [{ ok }] = await rows<{ ok: boolean }>(
+        `SELECT has_function_privilege('authenticated', $1, 'EXECUTE') AS ok`,
+        [fn],
+      );
+      expect(ok, fn).toBe(false);
+    }
   });
 });
