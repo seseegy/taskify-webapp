@@ -63,7 +63,7 @@ class HttpError extends Error {
 
 const COLUMNS =
   'id,name,interval_s,alert_cpu_pct,alert_mem_pct,alert_disk_pct,alert_offline_s,' +
-  'last_seen_at,ssh_host,ssh_port,ssh_user,created_at,deleted_at';
+  'last_seen_at,ssh_host,ssh_port,ssh_user,ssh_host_key,created_at,deleted_at';
 
 interface HostRow {
   id: string;
@@ -77,6 +77,7 @@ interface HostRow {
   ssh_host: string | null;
   ssh_port: number | null;
   ssh_user: string | null;
+  ssh_host_key: string | null;
   created_at: string;
   deleted_at: string | null;
 }
@@ -93,7 +94,12 @@ const toHost = (row: HostRow) => ({
     offlineS: row.alert_offline_s,
   },
   ssh: row.ssh_host
-    ? { host: row.ssh_host, port: row.ssh_port ?? 22, user: row.ssh_user ?? '' }
+    ? {
+        host: row.ssh_host,
+        port: row.ssh_port ?? 22,
+        user: row.ssh_user ?? '',
+        hostKey: row.ssh_host_key,
+      }
     : null,
   lastSeenAt: row.last_seen_at,
   createdAt: row.created_at,
@@ -199,11 +205,13 @@ async function update(userId: string, body: Record<string, unknown>) {
     db.alert_disk_pct = patch.alerts.diskPct;
     db.alert_offline_s = patch.alerts.offlineS;
   }
-  // `ssh: null` menghapus detail koneksi; `undefined` membiarkannya.
+  // `ssh: null` menghapus detail koneksi; `undefined` membiarkannya. `ssh.hostKey`
+  // adalah fingerprint TOFU: klien mengirimnya sekali setelah koneksi pertama berhasil.
   if (patch.ssh !== undefined) {
     db.ssh_host = patch.ssh?.host ?? null;
     db.ssh_port = patch.ssh?.port ?? null;
     db.ssh_user = patch.ssh?.user ?? null;
+    db.ssh_host_key = patch.ssh?.hostKey ?? null;
   }
   if (Object.keys(db).length === 0) return { host: toHost(host) };
 

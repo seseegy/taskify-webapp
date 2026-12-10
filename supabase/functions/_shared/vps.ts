@@ -41,6 +41,12 @@ export interface SshConfig {
   host: string;
   port: number;
   user: string;
+  /**
+   * Fingerprint SHA256 kunci host (base64), hasil TOFU. Hanya dikirim setelah koneksi
+   * pertama berhasil; perubahan nilai ini berarti kunci host berubah dan klien harus
+   * memblokir, bukan menerima diam-diam.
+   */
+  hostKey?: string | null;
 }
 
 export interface HostPatch {
@@ -143,7 +149,17 @@ export function parseSsh(value: unknown): SshConfig | null {
   if (port === null || port < 1 || port > 65535) {
     throw new ValidationError('ssh.port', 'Port harus 1–65535.');
   }
-  return { host, port, user };
+  // Fingerprint SHA256 base64 = 43 karakter + '='. Ditolak kalau bentuknya lain, supaya
+  // nilai sampah tidak pernah tersimpan sebagai "pin" dan mengunci pengguna sendiri.
+  const rawKey = s.hostKey;
+  let hostKey: string | null = null;
+  if (rawKey !== undefined && rawKey !== null) {
+    if (typeof rawKey !== 'string' || !/^[A-Za-z0-9+/]{43}=?$/.test(rawKey.trim())) {
+      throw new ValidationError('ssh.hostKey', 'Fingerprint kunci host tidak sah.');
+    }
+    hostKey = rawKey.trim();
+  }
+  return { host, port, user, hostKey };
 }
 
 /** `partial = true` untuk `update`: hanya bidang yang dikirim yang divalidasi. */

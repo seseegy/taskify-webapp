@@ -100,12 +100,26 @@ describe('detail SSH', () => {
       host: 'vps.example.com',
       port: 22,
       user: 'ubuntu',
+      hostKey: null,
     });
     expect(parseSsh({ host: '10.0.0.4', user: 'root', port: 2222 })).toEqual({
       host: '10.0.0.4',
       port: 2222,
       user: 'root',
+      hostKey: null,
     });
+  });
+
+  it('fingerprint host key hanya menerima SHA256 base64 43 karakter', () => {
+    const fp = 'x'.repeat(0) + 'A'.repeat(43);
+    expect(parseSsh({ host: 'vps', user: 'ubuntu', hostKey: fp })?.hostKey).toBe(fp);
+    expect(parseSsh({ host: 'vps', user: 'ubuntu', hostKey: null })?.hostKey).toBeNull();
+    expect(() => parseSsh({ host: 'vps', user: 'ubuntu', hostKey: 'sha256:xx' })).toThrow(
+      /Fingerprint/,
+    );
+    expect(() => parseSsh({ host: 'vps', user: 'ubuntu', hostKey: 'A'.repeat(20) })).toThrow(
+      /Fingerprint/,
+    );
   });
 
   it('null menghapus detail SSH; bentuk aneh ditolak', () => {

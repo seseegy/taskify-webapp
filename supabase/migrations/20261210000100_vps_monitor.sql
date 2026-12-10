@@ -52,6 +52,10 @@ create table public.vps_hosts (
   ssh_host      text check (ssh_host is null or char_length(ssh_host) between 1 and 255),
   ssh_port      integer check (ssh_port is null or ssh_port between 1 and 65535),
   ssh_user      text check (ssh_user is null or char_length(ssh_user) between 1 and 64),
+  -- Fingerprint SHA256 (base64) kunci host SSH, diisi setelah koneksi pertama (TOFU).
+  -- Disimpan di server supaya semua perangkat menolak perubahan kunci yang sama, bukan
+  -- hanya perangkat yang kebetulan menyambung pertama.
+  ssh_host_key  text check (ssh_host_key is null or ssh_host_key ~ '^[A-Za-z0-9+/]{43}=?$'),
 
   created_at    timestamptz not null default now(),
   deleted_at    timestamptz

@@ -2181,6 +2181,12 @@ describe('VPS · host, sampel, RLS, dan vps_series', () => {
     await expect(
       pg.query(`UPDATE public.vps_hosts SET interval_s = 10 WHERE id = $1`, [hostId]),
     ).rejects.toThrow(/check/i);
+    // Fingerprint host key: hanya SHA256 base64, supaya nilai sampah tidak menjadi "pin".
+    const fp = 'A'.repeat(43);
+    await pg.query(`UPDATE public.vps_hosts SET ssh_host_key = $2 WHERE id = $1`, [hostId, fp]);
+    await expect(
+      pg.query(`UPDATE public.vps_hosts SET ssh_host_key = 'sha256:abc' WHERE id = $1`, [hostId]),
+    ).rejects.toThrow(/check/i);
   });
 
   it('klien hanya membaca host miliknya; menulis langsung ditolak', async () => {
