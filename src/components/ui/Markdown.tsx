@@ -1,7 +1,10 @@
+import { Paperclip } from 'lucide-react';
 import type { ComponentPropsWithoutRef } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { cn } from '@/lib/utils';
+import { attachmentIdOf, useAttachmentMedia } from './attachment-media';
+import { escapeAlignPrefix, remarkTaskify } from './markdown-taskify';
 
 interface Props {
   children: string;
@@ -19,6 +22,9 @@ type WithNode<T extends keyof React.JSX.IntrinsicElements> = ComponentPropsWitho
  * (default react-markdown) → aman dari XSS. Gaya ditulis manual mengikuti design system.
  */
 export function Markdown({ children, className, onToggleTask }: Props) {
+  // Resolver lampiran disuntik dari atas (AppShell). Halaman publik tanpa DB tidak
+  // memasang provider → `attachment:<id>` tampil sebagai chip netral, bukan error.
+  const media = useAttachmentMedia();
   const components: Components = {
     h1: (p) => (
       <h1 className="mt-5 mb-2 text-2xl font-semibold tracking-tight first:mt-0" {...strip(p)} />
@@ -27,15 +33,33 @@ export function Markdown({ children, className, onToggleTask }: Props) {
       <h2 className="mt-5 mb-2 text-xl font-semibold tracking-tight first:mt-0" {...strip(p)} />
     ),
     h3: (p) => <h3 className="mt-4 mb-1.5 text-lg font-semibold first:mt-0" {...strip(p)} />,
-    p: (p) => <p className="my-2 leading-relaxed first:mt-0 last:mb-0" {...strip(p)} />,
-    a: ({ node: _n, ...p }) => (
-      <a
-        className="font-semibold text-primary underline decoration-primary/40 underline-offset-2"
-        target="_blank"
-        rel="noopener noreferrer"
-        {...p}
-      />
+    p: ({ node: _n, className: c, ...p }) => (
+      <p className={cn('my-2 leading-relaxed first:mt-0 last:mb-0', c)} {...p} />
     ),
+    // Sintaks tambahan dari remarkTaskify: `==highlight==` dan `++garis bawah++`.
+    mark: (p) => <mark className="rounded-sm bg-warning/25 px-0.5 text-inherit" {...strip(p)} />,
+    u: (p) => <u className="underline underline-offset-2" {...strip(p)} />,
+    a: ({ node: _n, ...p }) => {
+      const id = attachmentIdOf(typeof p.href === 'string' ? p.href : undefined);
+      if (id) {
+        return media?.Link ? (
+          <media.Link id={id}>{p.children}</media.Link>
+        ) : (
+          <span className="my-2 inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs text-muted glass">
+            <Paperclip className="size-4 shrink-0" />
+            <span className="break-all">{p.children}</span>
+          </span>
+        );
+      }
+      return (
+        <a
+          className="font-semibold text-primary underline decoration-primary/40 underline-offset-2"
+          target="_blank"
+          rel="noopener noreferrer"
+          {...p}
+        />
+      );
+    },
     ul: ({ node: _n, className: c, ...p }) => (
       <ul
         className={cn(
@@ -109,15 +133,28 @@ export function Markdown({ children, className, onToggleTask }: Props) {
       <th className="border-b border-line px-2 py-1.5 text-left font-semibold" {...strip(p)} />
     ),
     td: (p) => <td className="border-b border-line/60 px-2 py-1.5" {...strip(p)} />,
-    img: ({ node: _n, alt, ...p }) => (
-      <img alt={alt ?? ''} className="my-3 max-h-96 rounded-xl" loading="lazy" {...p} />
-    ),
+    img: ({ node: _n, alt, src, ...p }) => {
+      const id = attachmentIdOf(typeof src === 'string' ? src : undefined);
+      if (id) {
+        return media?.Image ? (
+          <media.Image id={id} alt={alt} />
+        ) : (
+          <span className="my-2 inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs text-muted glass">
+            <Paperclip className="size-4 shrink-0" />
+            <span className="break-all">{alt || 'Lampiran'}</span>
+          </span>
+        );
+      }
+      return (
+        <img alt={alt ?? ''} className="my-3 max-h-96 rounded-xl" loading="lazy" {...p} src={src} />
+      );
+    },
   };
 
   return (
     <div className={cn('text-[15px] break-words text-fg', className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-        {children}
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkTaskify]} components={components}>
+        {escapeAlignPrefix(children)}
       </ReactMarkdown>
     </div>
   );

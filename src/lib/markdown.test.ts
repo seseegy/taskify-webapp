@@ -25,6 +25,13 @@ describe('plainExcerpt', () => {
 
   it('teks pendek utuh, kosong tetap kosong', () => {
     expect(plainExcerpt('halo')).toBe('halo');
+    // Sintaks tambahan Android: penanda sorot/garis bawah/rata tidak ikut tampil.
+    expect(plainExcerpt('==penting== dan ++garis bawah++')).toBe('penting dan garis bawah');
+    expect(plainExcerpt('>> Tengah')).toBe('Tengah');
+    expect(plainExcerpt('>>> Kanan')).toBe('Kanan');
+    // Telanjang ("a == b", "C++") tetap utuh — paritas dengan plainExcerpt Android.
+    expect(plainExcerpt('a == b')).toBe('a == b');
+    expect(plainExcerpt('C++')).toBe('C++');
     // Isi sangat panjang: hanya awalnya yang diproses, hasil tetap cuplikan yang benar
     expect(plainExcerpt('**Awal** cerita. ' + 'isi '.repeat(50_000), 14)).toBe('Awal cerita.…');
     // Panggilan berulang (cache) mengembalikan hasil yang sama

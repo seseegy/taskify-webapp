@@ -14,6 +14,8 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Sheet } from '@/components/ui/Sheet';
 import { Toaster } from '@/components/ui/Toaster';
 import { useAttachmentOutbox } from '@/features/attachments/attachment-actions';
+import { AttachmentImage, AttachmentLink } from '@/features/attachments/AttachmentMedia';
+import { AttachmentMediaProvider } from '@/components/ui/attachment-media';
 import { useRecurringProcessor } from '@/features/finance/finance-actions';
 import { useSandiAutoLock } from '@/features/sandi/useSandiAutoLock';
 import { usePalette, usePaletteShortcut } from '@/features/search/palette-store';
@@ -30,6 +32,13 @@ import { UpdatePrompt } from './UpdatePrompt';
  *  - ≥ lg (laptop): sidebar kaca di kiri
  *  - < lg (HP): header atas + bottom nav dengan Kalender di tengah
  */
+/**
+ * Lampiran di dalam Markdown (`attachment:<id>`) butuh tabel `attachments` (PowerSync), jadi
+ * resolver-nya hanya dipasang di dalam aplikasi. Halaman publik (snippet) memakai `Markdown`
+ * tanpa provider dan otomatis menampilkan chip netral.
+ */
+const ATTACHMENT_MEDIA = { Image: AttachmentImage, Link: AttachmentLink };
+
 export function AppShell() {
   useTaskDeepLink();
   useServiceWorkerNavigation();
@@ -42,54 +51,56 @@ export function AppShell() {
   useRouteA11y(mainRef);
   const navigating = useNavigation().state === 'loading';
   return (
-    <div className="min-h-dvh lg:flex">
-      {/* Tautan lompat: muncul saat difokuskan (Tab pertama) */}
-      <a
-        href="#konten"
-        onClick={(e) => {
-          e.preventDefault();
-          mainRef.current?.focus();
-        }}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[70] focus:rounded-xl focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:glass-strong"
-      >
-        Lewati ke konten utama
-      </a>
-      {/* Indikator muat saat chunk halaman diunduh (pindah rute) */}
-      <div role="status" className="sr-only">
-        {navigating ? 'Memuat halaman…' : ''}
-      </div>
-      {navigating && (
-        <div
-          aria-hidden="true"
-          className="fixed inset-x-0 top-0 z-[65] h-0.5 animate-pulse bg-gradient-brand"
-        />
-      )}
-      <Sidebar />
+    <AttachmentMediaProvider value={ATTACHMENT_MEDIA}>
+      <div className="min-h-dvh lg:flex">
+        {/* Tautan lompat: muncul saat difokuskan (Tab pertama) */}
+        <a
+          href="#konten"
+          onClick={(e) => {
+            e.preventDefault();
+            mainRef.current?.focus();
+          }}
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[70] focus:rounded-xl focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:glass-strong"
+        >
+          Lewati ke konten utama
+        </a>
+        {/* Indikator muat saat chunk halaman diunduh (pindah rute) */}
+        <div role="status" className="sr-only">
+          {navigating ? 'Memuat halaman…' : ''}
+        </div>
+        {navigating && (
+          <div
+            aria-hidden="true"
+            className="fixed inset-x-0 top-0 z-[65] h-0.5 animate-pulse bg-gradient-brand"
+          />
+        )}
+        <Sidebar />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <MobileHeader />
-        <main
-          id="konten"
-          ref={mainRef}
-          tabIndex={-1}
-          /*
+        <div className="flex min-w-0 flex-1 flex-col">
+          <MobileHeader />
+          <main
+            id="konten"
+            ref={mainRef}
+            tabIndex={-1}
+            /*
             Jarak bawah ikut tinggi bilah musik (`--music-bar-h`, nol saat bilahnya tidak
             terlihat), supaya isi halaman terakhir tidak tertutup pemutar. Angka dasarnya
             sama dengan sebelumnya: 7rem = pb-28 di mobile, 3rem = pb-12 di lg.
           */
-          className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-[calc(7rem+var(--music-bar-h))] outline-none sm:px-6 lg:px-10 lg:pt-10 lg:pb-[calc(3rem+var(--music-bar-h))]"
-        >
-          <Outlet />
-        </main>
-      </div>
+            className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-[calc(7rem+var(--music-bar-h))] outline-none sm:px-6 lg:px-10 lg:pt-10 lg:pb-[calc(3rem+var(--music-bar-h))]"
+          >
+            <Outlet />
+          </main>
+        </div>
 
-      <BottomNav />
-      <UpdatePrompt />
-      {/* Palet, detail tugas, form transaksi, pemutar musik: dimuat saat pertama dibuka */}
-      <LazyPanels />
-      <Toaster />
-      <ConfirmDialog />
-    </div>
+        <BottomNav />
+        <UpdatePrompt />
+        {/* Palet, detail tugas, form transaksi, pemutar musik: dimuat saat pertama dibuka */}
+        <LazyPanels />
+        <Toaster />
+        <ConfirmDialog />
+      </div>
+    </AttachmentMediaProvider>
   );
 }
 
