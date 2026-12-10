@@ -61,6 +61,15 @@ export function useAttachments(type: EntityType, id: string | null) {
   return data;
 }
 
+/** Satu lampiran berdasarkan id — dipakai tautan/gambar `attachment:<id>` di Markdown. */
+export function useAttachment(id: string | null) {
+  const { data } = useQuery<Attachment>(
+    'SELECT * FROM attachments WHERE id = ?1 AND deleted_at IS NULL',
+    [id ?? ''],
+  );
+  return data[0] ?? null;
+}
+
 export interface DuplicateInfo {
   file_name: string;
   version_label: string | null;

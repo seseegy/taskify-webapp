@@ -34,6 +34,11 @@ function computeExcerpt(markdown: string, max: number): string {
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // Sintaks tambahan Taskify (paritas Android): ==sorot==, ++garis bawah++, >> / >>> rata.
+    // Hanya pasangan lengkap yang dibuang agar "C++" / "a == b" tidak ikut terpotong.
+    .replace(/==([^=\n]+)==/g, '$1')
+    .replace(/\+\+([^+\n]+)\+\+/g, '$1')
+    .replace(/^[ \t]{0,3}(?:>>>|>>)[ \t]+/gm, '')
     .replace(/^\s{0,3}(#{1,6}|>|[-*+]\s+\[[ xX]\]|[-*+]|\d+\.)\s*/gm, '')
     .replace(/(\*\*|__|\*|_|~~)/g, '')
     .replace(/\s+/g, ' ')
