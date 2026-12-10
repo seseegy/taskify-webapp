@@ -1202,16 +1202,17 @@ tidak ada harapan palsu.
 Urutan dipilih supaya bagian paling berisiko (terminal) terbukti lebih awal, dan supaya setiap
 fase menghasilkan sesuatu yang bisa dipakai.
 
-| Fase      | Isi                                                                                            | Selesai kalau                                                                                                      | Repo         |
-| --------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------ |
-| **P0** ✅ | skema, `vps-ingest`, agent, README                                                             | `curl` dari mesin nyata → baris di Postgres; RLS diuji PGlite                                                      | webapp       |
-| **P1** ✅ | `vps-hosts` + kolom ambang + `vps_series` + `schedule-vps-prune.sql`; `:core:domain:vps` + tes | `:core:domain:test` hijau (18 tes); 101 tes migrasi PGlite hijau; `create → token → ingest → series` teruji di SQL | webapp + apk |
-| **P2** ✅ | `:core:data:vps` (api, cache, repo) + daftar & tambah host                                     | tambah host nyata dari app; daftar bertahan setelah app dimatikan; 7 tes repository + golden daftar/form/token     | apk          |
-| **P3**    | Terminal MVP: keygen, known hosts, sesi, xterm, FGS                                            | bisa login ke VPS nyata, `htop` jalan, resize benar, putus/sambung ulang                                           | apk          |
-| **P4**    | Detail + grafik + disk/jaringan + state offline                                                | data nyata tampil, crosshair, dark mode, tanpa error saat jaringan mati                                            | apk          |
-| **P5**    | WorkManager + widget + notifikasi ambang                                                       | widget ter-refresh tanpa membuka app; notifikasi muncul saat CPU dipaksa 100 %                                     | apk          |
-| **P6**    | Berkas (SFTP) `v1.5`: `ChannelSftp`, layar, antrean transfer, FGS `dataSync`                   | unduh 1 GB lalu matikan layar → progres benar; resume setelah jaringan putus; hapus menampilkan path penuh         | apk          |
-| **P7**    | polish: a11y, golden screenshot, animasi, dokumentasi, CI                                      | `:app:compileDebugKotlin` + CI hijau; TalkBack membaca semua angka                                                 | apk          |
+| Fase       | Isi                                                                                            | Selesai kalau                                                                                                      | Repo         |
+| ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------ |
+| **P0** ✅  | skema, `vps-ingest`, agent, README                                                             | `curl` dari mesin nyata → baris di Postgres; RLS diuji PGlite                                                      | webapp       |
+| **P1** ✅  | `vps-hosts` + kolom ambang + `vps_series` + `schedule-vps-prune.sql`; `:core:domain:vps` + tes | `:core:domain:test` hijau (18 tes); 101 tes migrasi PGlite hijau; `create → token → ingest → series` teruji di SQL | webapp + apk |
+| **P2** ✅  | `:core:data:vps` (api, cache, repo) + daftar & tambah host                                     | tambah host nyata dari app; daftar bertahan setelah app dimatikan; 7 tes repository + golden daftar/form/token     | apk          |
+| **P3a** ✅ | keygen + Keystore, pin host key, sesi shell, xterm.js di WebView                               | 7 tes kunci hijau; terminal tersambung di perangkat **belum diuji** — lihat `flaky.md` §5                          | apk          |
+| **P3b**    | FGS `specialUse`, auto-`tmux`, reconnect otomatis, tombol salin/tempel                         | sesi bertahan 30 menit saat layar mati; `tmux` memulihkan proses                                                   | apk          |
+| **P4**     | Detail + grafik + disk/jaringan + state offline                                                | data nyata tampil, crosshair, dark mode, tanpa error saat jaringan mati                                            | apk          |
+| **P5**     | WorkManager + widget + notifikasi ambang                                                       | widget ter-refresh tanpa membuka app; notifikasi muncul saat CPU dipaksa 100 %                                     | apk          |
+| **P6**     | Berkas (SFTP) `v1.5`: `ChannelSftp`, layar, antrean transfer, FGS `dataSync`                   | unduh 1 GB lalu matikan layar → progres benar; resume setelah jaringan putus; hapus menampilkan path penuh         | apk          |
+| **P7**     | polish: a11y, golden screenshot, animasi, dokumentasi, CI                                      | `:app:compileDebugKotlin` + CI hijau; TalkBack membaca semua angka                                                 | apk          |
 
 Perkiraan kasar: ± 6.500 baris Kotlin (± 1.500 di antaranya layar Berkas) + 900 baris SQL/TS,
 7 PR. Bukan janji tanggal.
