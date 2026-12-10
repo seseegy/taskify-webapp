@@ -1202,7 +1202,7 @@ fase menghasilkan sesuatu yang bisa dipakai.
 | **P7** | polish: a11y, golden screenshot, animasi, dokumentasi, CI | `:app:compileDebugKotlin` + CI hijau; TalkBack membaca semua angka | apk |
 
 Perkiraan kasar: ± 6.500 baris Kotlin (± 1.500 di antaranya layar Berkas) + 900 baris SQL/TS,
-8 PR. Bukan janji tanggal.
+7 PR. Bukan janji tanggal.
 
 Urutan PR:
 
