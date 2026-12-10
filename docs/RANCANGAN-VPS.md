@@ -14,6 +14,10 @@ Modul ini menyentuh dua repo:
 domain + tes) **sudah ditulis dan diuji** di worktree `feat/vps-monitor` (belum dipush):
 894 tes webapp hijau termasuk 101 tes migrasi di PGlite, 18 tes `:core:domain:vps` hijau.
 
+P2 (data layer + daftar/tambah host) ada di branch APK `feat/vps-ui-mock`: `:core:data:vps`
+(Postgrest, DataStore, repository), tiga ViewModel, rute + Koin, 7 tes repository, dan golden
+layar daftar/form/langkah-token. Modul Server kini muncul di Ruang.
+
 Mock UI (8 tangkapan layar, data palsu) ada di branch `feat/vps-ui-mock` repo APK
 (commit `b70584d`) — dipakai meninjau desain sebelum backend disambungkan.
 
@@ -429,6 +433,10 @@ data class DetailState(
 - Gagal + ada cache → tetap tampil, `error` jadi banner tipis, bukan layar penuh.
 - Gagal + tidak ada cache → layar error dengan tombol coba lagi.
 - `LogoutCleanup` memanggil `VpsCache.clear()` dan menghapus kunci SSH perangkat.
+
+Implementasi P2: dua blob JSON di `DataStore` (satu untuk host, satu untuk peta
+`hostId → rentang → {titik, savedAt}`). Satu transaksi per tulisan, jadi aplikasi yang dibunuh
+di tengah tulis tidak meninggalkan deret setengah jadi.
 
 **Kenapa DataStore, bukan SQLite lokal:** satu host satu rentang = 120 titik × ±40 byte ≈ 5 KB;
 8 host × 4 rentang ≈ 160 KB. Tidak ada query yang dibutuhkan, hanya "ambil semua lalu gambar".
@@ -1198,7 +1206,7 @@ fase menghasilkan sesuatu yang bisa dipakai.
 | --------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------ |
 | **P0** ✅ | skema, `vps-ingest`, agent, README                                                             | `curl` dari mesin nyata → baris di Postgres; RLS diuji PGlite                                                      | webapp       |
 | **P1** ✅ | `vps-hosts` + kolom ambang + `vps_series` + `schedule-vps-prune.sql`; `:core:domain:vps` + tes | `:core:domain:test` hijau (18 tes); 101 tes migrasi PGlite hijau; `create → token → ingest → series` teruji di SQL | webapp + apk |
-| **P2**    | `:core:data:vps` (api, cache, repo) + daftar & tambah host                                     | tambah host nyata dari app; daftar bertahan setelah app dimatikan                                                  | apk          |
+| **P2** ✅ | `:core:data:vps` (api, cache, repo) + daftar & tambah host                                     | tambah host nyata dari app; daftar bertahan setelah app dimatikan; 7 tes repository + golden daftar/form/token     | apk          |
 | **P3**    | Terminal MVP: keygen, known hosts, sesi, xterm, FGS                                            | bisa login ke VPS nyata, `htop` jalan, resize benar, putus/sambung ulang                                           | apk          |
 | **P4**    | Detail + grafik + disk/jaringan + state offline                                                | data nyata tampil, crosshair, dark mode, tanpa error saat jaringan mati                                            | apk          |
 | **P5**    | WorkManager + widget + notifikasi ambang                                                       | widget ter-refresh tanpa membuka app; notifikasi muncul saat CPU dipaksa 100 %                                     | apk          |
