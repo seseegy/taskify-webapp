@@ -6,14 +6,14 @@ root (kecuali untuk memasang timer).
 
 ## Yang dikirim
 
-| Field | Sumber | Catatan |
-|---|---|---|
-| `cpu_pct` | `/proc/stat` | selisih dua pembacaan, `guest` tidak dihitung ganda |
-| `load1` | `/proc/loadavg` | |
-| `uptime_s` | `/proc/uptime` | |
-| `mem_total`, `mem_used` | `/proc/meminfo` | `MemTotal`, `MemTotal − MemAvailable` |
-| `disk[]` | `df -B1 -P` | filesystem nyata + `/`, maksimal 8 mount |
-| `net_rx_bps`, `net_tx_bps` | `/proc/net/dev` | **byte**/detik, `lo` dilewati |
+| Field                      | Sumber          | Catatan                                             |
+| -------------------------- | --------------- | --------------------------------------------------- |
+| `cpu_pct`                  | `/proc/stat`    | selisih dua pembacaan, `guest` tidak dihitung ganda |
+| `load1`                    | `/proc/loadavg` |                                                     |
+| `uptime_s`                 | `/proc/uptime`  |                                                     |
+| `mem_total`, `mem_used`    | `/proc/meminfo` | `MemTotal`, `MemTotal − MemAvailable`               |
+| `disk[]`                   | `df -B1 -P`     | filesystem nyata + `/`, maksimal 8 mount            |
+| `net_rx_bps`, `net_tx_bps` | `/proc/net/dev` | **byte**/detik, `lo` dilewati                       |
 
 Tidak ada nama proses, isi file, nama pengguna, atau apa pun dari disk yang
 dibaca — hanya angka agregat.

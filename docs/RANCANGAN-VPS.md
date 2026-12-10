@@ -5,13 +5,14 @@ Rancangan lengkap UI, UX, backend, desain visual, tata letak, dan animasi untuk 
 
 Modul ini menyentuh dua repo:
 
-| Repo | Isi |
-| --- | --- |
-| `seseegy/taskify-webapp` | migrasi SQL, Edge Function `vps-ingest` + `vps-hosts`, agent `taskify-vps` |
+| Repo                       | Isi                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| `seseegy/taskify-webapp`   | migrasi SQL, Edge Function `vps-ingest` + `vps-hosts`, agent `taskify-vps`            |
 | `Rosyidputrar/taskify-apk` | `:core:domain`, `:core:data`, `:core:ssh`, `:feature:vps`, widget, worker, notifikasi |
 
-**Status:** P0 (skema + agent) **sudah ditulis dan diuji** di worktree `feat/vps-monitor`
-(commit `c4a3ccf`, belum dipush). Sisanya masih rancangan — dokumen ini yang jadi acuan.
+**Status:** P0 (skema + agent) dan P1 (`vps-hosts`, `vps_series`, ambang, jadwal prune,
+domain + tes) **sudah ditulis dan diuji** di worktree `feat/vps-monitor` (belum dipush):
+894 tes webapp hijau termasuk 101 tes migrasi di PGlite, 18 tes `:core:domain:vps` hijau.
 
 Mock UI (8 tangkapan layar, data palsu) ada di branch `feat/vps-ui-mock` repo APK
 (commit `b70584d`) — dipakai meninjau desain sebelum backend disambungkan.
@@ -43,23 +44,23 @@ Mock UI (8 tangkapan layar, data palsu) ada di branch `feat/vps-ui-mock` repo AP
 
 ## 1. Ringkasan keputusan
 
-| # | Keputusan | Alasan singkat |
-| --- | --- | --- |
-| 1 | **Metrik: push dari VPS → Supabase** (bukan HP menarik dari agent) | Nol kredensial VPS di HP, riwayat penuh, widget instan, webapp bisa ikut membaca |
-| 2 | **Terminal: SSH langsung dari HP** | Satu-satunya cara "melakukan sesuatu" tanpa memasang apa pun lagi di VPS |
-| 3 | **Tabel metrik server-only**, klien hanya `SELECT`; tulis lewat Edge Function | Token ingest tidak boleh dibuat/diubah klien; metrik tidak boleh disuntikkan |
-| 4 | **Grafik digambar sendiri dengan `Canvas`** | Vico disebut di `docs/PLAN.md` tapi **tidak ada** di build; satu library baru tidak sebanding dengan ~300 baris `Path` |
-| 5 | **Cache di DataStore, bukan PowerSync** | Deret waktu 120 titik tidak butuh query; menghindari tabel lokal + sync rule baru |
-| 6 | **SSH: `mwiede/jsch` + kunci ECDSA P-256** | Fork aktif, Android-friendly; ECDSA jalan di JCE tanpa BouncyCastle 8 MB |
-| 7 | **Emulator: xterm.js 6 (MIT) di WebView** | Termux GPLv3 menularkan lisensi; ConnectBot `vt320` terlalu tua (tanpa truecolor) |
-| 8 | **Kunci privat tidak pernah ke server** | Satu kebocoran akun = seluruh VPS pengguna. Konsekuensi: perangkat baru mendaftar kunci lagi |
-| 9 | **Host key: TOFU + pin**, fingerprint ditampilkan | Sama seperti prinsip ServerBox; perubahan kunci = blokir, bukan terima diam-diam |
-| 10 | **Terminal selalu bertema gelap** | 16 warna ANSI mengasumsikan latar gelap; membaliknya menghasilkan kuning/putih tak terbaca |
-| 11 | **Foreground service tipe `specialUse`** | `dataSync` kena batas 6 jam/24 jam di Android 15+; sesi SSH bukan sinkronisasi data |
-| 12 | **Sesi bertahan pakai `tmux`** (opsional, default aktif) | Reconnect memulihkan proses yang sedang berjalan, bukan shell baru |
-| 13 | **Alarm dievaluasi di klien, bukan di server** | Tidak ada jalur push dari server ke APK di v1; notifikasi muncul saat worker (±15 menit) |
-| 14 | **Berkas lewat SFTP di kanal SSH yang sama**, bukan lewat Supabase | Nol backend baru; batas body Edge Function 8 KB; berkas tidak boleh singgah di server kita |
-| 15 | **Berkas masuk v1.5, bukan v1** | v1 harus terpakai dulu; SFTP menambah kemampuan *menulis* ke VPS yang butuh pagar sendiri |
+| #   | Keputusan                                                                     | Alasan singkat                                                                                                         |
+| --- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Metrik: push dari VPS → Supabase** (bukan HP menarik dari agent)            | Nol kredensial VPS di HP, riwayat penuh, widget instan, webapp bisa ikut membaca                                       |
+| 2   | **Terminal: SSH langsung dari HP**                                            | Satu-satunya cara "melakukan sesuatu" tanpa memasang apa pun lagi di VPS                                               |
+| 3   | **Tabel metrik server-only**, klien hanya `SELECT`; tulis lewat Edge Function | Token ingest tidak boleh dibuat/diubah klien; metrik tidak boleh disuntikkan                                           |
+| 4   | **Grafik digambar sendiri dengan `Canvas`**                                   | Vico disebut di `docs/PLAN.md` tapi **tidak ada** di build; satu library baru tidak sebanding dengan ~300 baris `Path` |
+| 5   | **Cache di DataStore, bukan PowerSync**                                       | Deret waktu 120 titik tidak butuh query; menghindari tabel lokal + sync rule baru                                      |
+| 6   | **SSH: `mwiede/jsch` + kunci ECDSA P-256**                                    | Fork aktif, Android-friendly; ECDSA jalan di JCE tanpa BouncyCastle 8 MB                                               |
+| 7   | **Emulator: xterm.js 6 (MIT) di WebView**                                     | Termux GPLv3 menularkan lisensi; ConnectBot `vt320` terlalu tua (tanpa truecolor)                                      |
+| 8   | **Kunci privat tidak pernah ke server**                                       | Satu kebocoran akun = seluruh VPS pengguna. Konsekuensi: perangkat baru mendaftar kunci lagi                           |
+| 9   | **Host key: TOFU + pin**, fingerprint ditampilkan                             | Sama seperti prinsip ServerBox; perubahan kunci = blokir, bukan terima diam-diam                                       |
+| 10  | **Terminal selalu bertema gelap**                                             | 16 warna ANSI mengasumsikan latar gelap; membaliknya menghasilkan kuning/putih tak terbaca                             |
+| 11  | **Foreground service tipe `specialUse`**                                      | `dataSync` kena batas 6 jam/24 jam di Android 15+; sesi SSH bukan sinkronisasi data                                    |
+| 12  | **Sesi bertahan pakai `tmux`** (opsional, default aktif)                      | Reconnect memulihkan proses yang sedang berjalan, bukan shell baru                                                     |
+| 13  | **Alarm dievaluasi di klien, bukan di server**                                | Tidak ada jalur push dari server ke APK di v1; notifikasi muncul saat worker (±15 menit)                               |
+| 14  | **Berkas lewat SFTP di kanal SSH yang sama**, bukan lewat Supabase            | Nol backend baru; batas body Edge Function 8 KB; berkas tidak boleh singgah di server kita                             |
+| 15  | **Berkas masuk v1.5, bukan v1**                                               | v1 harus terpakai dulu; SFTP menambah kemampuan _menulis_ ke VPS yang butuh pagar sendiri                              |
 
 ---
 
@@ -146,17 +147,17 @@ satu pun berjalan di HP adalah cara paling pasti membuat modul ini tidak pernah 
 Dua jalur yang **tidak** saling bergantung: kalau SSH diblokir jaringan kantor, metrik tetap
 jalan; kalau agent mati, terminal tetap bisa dipakai.
 
-### 3.2 Skema (P0, sudah ada — akan ditambah 4 kolom)
+### 3.2 Skema (P0 + P1, sudah ada)
 
 `supabase/migrations/20261210000100_vps_monitor.sql`
 
-| Tabel | Isi | Catatan |
-| --- | --- | --- |
-| `vps_hosts` | nama, `token_hash`, `interval_s`, `last_seen_at`, `last_payload` jsonb, detail SSH | `deleted_at` untuk soft delete |
-| `vps_samples` | satu baris per interval: CPU, load, uptime, memori, disk terburuk, jaringan | PK `(host_id, ts)` — ingest ganda aman |
-| `vps_ssh_keys` | kunci **publik** per perangkat | untuk memberi tahu perangkat lain "kunci mana yang sudah terdaftar" |
+| Tabel          | Isi                                                                                | Catatan                                                             |
+| -------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `vps_hosts`    | nama, `token_hash`, `interval_s`, `last_seen_at`, `last_payload` jsonb, detail SSH | `deleted_at` untuk soft delete                                      |
+| `vps_samples`  | satu baris per interval: CPU, load, uptime, memori, disk terburuk, jaringan        | PK `(host_id, ts)` — ingest ganda aman                              |
+| `vps_ssh_keys` | kunci **publik** per perangkat                                                     | untuk memberi tahu perangkat lain "kunci mana yang sudah terdaftar" |
 
-Tambahan sebelum PR (masih satu migrasi, belum dipush):
+Empat kolom ambang, ditambahkan di P1 ke migrasi yang sama (masih satu migrasi, belum dipush):
 
 ```sql
 alter table public.vps_hosts
@@ -200,32 +201,35 @@ x-ingest-token: <43 karakter base64url>
   "net_rx_bps": 123456, "net_tx_bps": 7890 }
 ```
 
-| Balasan | Arti | Yang dilakukan agent |
-| --- | --- | --- |
-| `204` | masuk | selesai |
-| `200 {skipped:"too_soon"}` | lebih cepat dari ½ interval | selesai (bukan error) |
-| `400` | JSON/timestamp tidak sah | perbaiki jam VPS |
-| `401` | token salah / host dihapus | berhenti, tampilkan di log |
-| `413` | body > 8 KB | bug agent |
-| `429` | > 1 permintaan/5 detik | selesai; timer ganda |
-| `500` | DB gagal | retry (agent sudah `--retry 2`) |
+| Balasan                    | Arti                        | Yang dilakukan agent            |
+| -------------------------- | --------------------------- | ------------------------------- |
+| `204`                      | masuk                       | selesai                         |
+| `200 {skipped:"too_soon"}` | lebih cepat dari ½ interval | selesai (bukan error)           |
+| `400`                      | JSON/timestamp tidak sah    | perbaiki jam VPS                |
+| `401`                      | token salah / host dihapus  | berhenti, tampilkan di log      |
+| `413`                      | body > 8 KB                 | bug agent                       |
+| `429`                      | > 1 permintaan/5 detik      | selesai; timer ganda            |
+| `500`                      | DB gagal                    | retry (agent sudah `--retry 2`) |
 
 Penjagaan yang sudah terpasang: hash token, clamp angka, tolak timestamp > 24 jam ke belakang
 atau > 5 menit ke depan, abaikan duplikat, `upsert ... ignoreDuplicates`.
 
-Tambahan di v1: batas `content-length` 8 KB (413) dan `429` untuk token yang dipakai berlebihan.
+Batas 8 KB (413) dan `429` sudah terpasang di P1. Ukuran diukur dari byte yang benar-benar
+diterima (bukan hanya `content-length`, yang bisa dihilangkan dengan chunked), dan 429 hanya
+untuk jeda < 5 detik — jeda 5 detik sampai ½ interval tetap `200 too_soon` supaya timer ganda
+tidak dianggap kesalahan.
 
-### 3.5 Edge Function `vps-hosts` (belum ada)
+### 3.5 Edge Function `vps-hosts` (P1, sudah ada)
 
 Satu endpoint, `POST`, wajib JWT pengguna **aal2** (MFA). Body `{ "action": ... }`.
 
-| Action | Body | Balasan |
-| --- | --- | --- |
-| `create` | `{name, intervalS, alerts?}` | `{host, token, installCommand}` — **token hanya di sini** |
-| `rotate` | `{hostId}` | `{token, installCommand}` |
-| `update` | `{hostId, name?, intervalS?, alerts?, ssh?}` | `{host}` |
-| `delete` | `{hostId}` | `{ok:true}` — soft delete, token langsung mati |
-| `register-key` | `{hostId, deviceId, pubkey}` | `{ok:true}` |
+| Action         | Body                                         | Balasan                                                   |
+| -------------- | -------------------------------------------- | --------------------------------------------------------- |
+| `create`       | `{name, intervalS, alerts?}`                 | `{host, token, installCommand}` — **token hanya di sini** |
+| `rotate`       | `{hostId}`                                   | `{token, installCommand}`                                 |
+| `update`       | `{hostId, name?, intervalS?, alerts?, ssh?}` | `{host}`                                                  |
+| `delete`       | `{hostId}`                                   | `{ok:true}` — soft delete, token langsung mati            |
+| `register-key` | `{hostId, deviceId, pubkey}`                 | `{ok:true}`                                               |
 
 Aturan:
 
@@ -251,7 +255,7 @@ Contoh balasan `create`:
 Perhatikan: **token tidak ada di perintah**. Installer menanyakannya lewat prompt (bagian 3.8),
 supaya token tidak tertinggal di `~/.bash_history` VPS.
 
-### 3.6 RPC `vps_series` — downsampling di server
+### 3.6 RPC `vps_series` — downsampling di server (P1, sudah ada)
 
 7 hari × 60 detik = 10.080 baris. Mengirimnya ke HP lalu menggambar 120 titik adalah pemborosan
 yang bisa dihindari dengan satu fungsi SQL.
@@ -289,27 +293,27 @@ menghasilkan tiga ember terpisah dengan rata-rata benar.
 Jumlah bucket per rentang:
 
 | Rentang | Bucket | Resolusi |
-| --- | --- | --- |
-| 1 jam | 60 | 1 menit |
-| 6 jam | 72 | 5 menit |
-| 24 jam | 96 | 15 menit |
-| 7 hari | 84 | 2 jam |
+| ------- | ------ | -------- |
+| 1 jam   | 60     | 1 menit  |
+| 6 jam   | 72     | 5 menit  |
+| 24 jam  | 96     | 15 menit |
+| 7 hari  | 84     | 2 jam    |
 
 ### 3.7 Retensi & biaya
 
-`vps_prune(days default 7)` sudah ada; dijadwalkan harian lewat `supabase/sql/schedule-vps-prune.sql`
-(pola sama dengan `schedule-reminders.sql`, `pg_cron` + Vault):
+`vps_prune(days default 7)` sudah ada; penjadwalannya ada di `supabase/sql/schedule-vps-prune.sql`
+(pola sama dengan `schedule-reminders.sql`, tapi tanpa Vault karena hanya memanggil fungsi SQL):
 
 ```
 10 3 * * *   select public.vps_prune(7);
 ```
 
-| Pos | Perkiraan (5 host, 60 detik) |
-| --- | --- |
-| Baris sampel | 50.400 |
-| Ukuran tabel | ± 4 MB |
+| Pos                      | Perkiraan (5 host, 60 detik)       |
+| ------------------------ | ---------------------------------- |
+| Baris sampel             | 50.400                             |
+| Ukuran tabel             | ± 4 MB                             |
 | Invocation Edge Function | 216.000/bulan (free tier: 500.000) |
-| Trafik keluar | ± 3 MB/bulan per perangkat |
+| Trafik keluar            | ± 3 MB/bulan per perangkat         |
 
 Catatan: `pg_cron` **tidak tersedia** di PGlite, jadi penjadwalan tidak bisa diuji lokal — yang
 diuji hanya fungsinya. Itu sama dengan pengingat yang sudah berjalan.
@@ -330,15 +334,15 @@ Yang dikirim hanya angka agregat — tidak ada nama proses, nama pengguna, atau 
 
 ### 3.9 Keamanan backend
 
-| Ancaman | Mitigasi |
-| --- | --- |
-| Token ingest bocor | 256-bit, hanya hash di DB, bisa dirotasi; rotasi langsung mematikan token lama |
-| Klien mengarang metrik | RLS `select` saja; tulis hanya lewat `service_role` di Edge Function |
-| Token ditebak | 32 byte acak; rate limit 5 detik/token |
-| Payload raksasa | batas 8 KB + clamp setiap angka |
-| Jam VPS salah | jendela −24 jam / +5 menit |
-| Host dihapus masih mengirim | `deleted_at` + `token_hash` diganti |
-| JWT tanpa MFA | Edge Function menolak `aal != aal2` |
+| Ancaman                     | Mitigasi                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------ |
+| Token ingest bocor          | 256-bit, hanya hash di DB, bisa dirotasi; rotasi langsung mematikan token lama |
+| Klien mengarang metrik      | RLS `select` saja; tulis hanya lewat `service_role` di Edge Function           |
+| Token ditebak               | 32 byte acak; rate limit 5 detik/token                                         |
+| Payload raksasa             | batas 8 KB + clamp setiap angka                                                |
+| Jam VPS salah               | jendela −24 jam / +5 menit                                                     |
+| Host dihapus masih mengirim | `deleted_at` + `token_hash` diganti                                            |
+| JWT tanpa MFA               | Edge Function menolak `aal != aal2`                                            |
 
 Yang **tidak** dilakukan: pinning sertifikat Supabase. Rotasi sertifikat akan mematikan aplikasi
 tanpa jalur pemulihan, dan Supabase sudah TLS + HSTS. Pinning hanya dipakai untuk **host key SSH**
@@ -384,14 +388,14 @@ enum class VpsRange(val label: String, val seconds: Long, val buckets: Int) {
 
 Aturan yang tinggal di sini (semua bisa diuji tanpa perangkat):
 
-| Fungsi | Perilaku |
-| --- | --- |
-| `VpsHealth.of(host, now)` | `Online` ≤ 1,5× interval; `Stale` ≤ 3×; `Offline` > 3× (minimum 5 menit) |
+| Fungsi                                     | Perilaku                                                                    |
+| ------------------------------------------ | --------------------------------------------------------------------------- |
+| `VpsHealth.of(host, now)`                  | `Online` ≤ 1,5× interval; `Stale` ≤ 3×; `Offline` > 3× (minimum 5 menit)    |
 | `VpsAlerts.evaluate(series, config, last)` | api ketika ≥ ambang; **padam** ketika < ambang − 5 (histeresis, anti-kedip) |
-| `VpsAlerts.cooldown` | satu notifikasi per jenis per host per 30 menit |
-| `VpsSeries.merge(cache, live)` | buang duplikat `ts`, urut naik, potong 240 titik |
-| `VpsFormat.bytes/rate/duration` | `1,8 GB`, `1,6 KB/dtk`, `12 hari` (koma desimal Indonesia) |
-| `VpsFormat.percent` | satu desimal, `12,4 %`; `null` → `—`, **bukan** `0 %` |
+| `VpsAlerts.cooldown`                       | satu notifikasi per jenis per host per 30 menit                             |
+| `VpsSeries.merge(cache, live)`             | buang duplikat `ts`, urut naik, potong 240 titik                            |
+| `VpsFormat.bytes/rate/duration`            | `1,8 GB`, `1,6 KB/dtk`, `12 hari` (koma desimal Indonesia)                  |
+| `VpsFormat.percent`                        | satu desimal, `12,4 %`; `null` → `—`, **bukan** `0 %`                       |
 
 ### 4.3 Cache & repository
 
@@ -485,26 +489,26 @@ Widget ──► Detail host          Notifikasi ──► Detail host
 
 Pintu masuk:
 
-| Pintu | Isi | Alasan |
-| --- | --- | --- |
-| **Ruang** | kartu modul "Server" (indeks 12, setelah Berkas) | konsisten dengan modul lain |
-| **Widget** | host paling perlu perhatian | satu ketuk ke masalah, bukan ke daftar |
-| **Notifikasi** | host + metrik yang melewati ambang | konteks langsung |
-| **Terminal dari metrik** | teks "Periksa di terminal" di kartu disk/memori | menjembatani "melihat" → "melakukan" |
-| **Deep link** | `taskify://server/...` | dipakai widget/notifikasi tanpa membuka app manual |
+| Pintu                    | Isi                                              | Alasan                                             |
+| ------------------------ | ------------------------------------------------ | -------------------------------------------------- |
+| **Ruang**                | kartu modul "Server" (indeks 12, setelah Berkas) | konsisten dengan modul lain                        |
+| **Widget**               | host paling perlu perhatian                      | satu ketuk ke masalah, bukan ke daftar             |
+| **Notifikasi**           | host + metrik yang melewati ambang               | konteks langsung                                   |
+| **Terminal dari metrik** | teks "Periksa di terminal" di kartu disk/memori  | menjembatani "melihat" → "melakukan"               |
+| **Deep link**            | `taskify://server/...`                           | dipakai widget/notifikasi tanpa membuka app manual |
 
 Modul **tidak** disematkan ke Dok secara default. Kalau pengguna menyematkannya, perilakunya
 sama dengan modul lain (`AppPreferences.pinnedModule`).
 
 ### 5.2 Daftar layar
 
-| Layar | Isi | Aksi utama |
-| --- | --- | --- |
-| Daftar Server | kartu host + sparkline + status | buka detail, tambah, long-press → ubah/hapus |
-| Detail Host | chip status, tombol terminal, 4 kartu metrik, grafik | ganti rentang, terminal, segarkan |
-| Tambah/Ubah Host | form + perintah pasang + status menunggu | salin perintah, simpan, rotasi token |
-| Terminal | viewport + baris tombol tambahan | ketik, salin/tempel, sambung ulang |
-| Berkas (SFTP) `v1.5` | breadcrumb, daftar berkas, baris status, antrean transfer | buka, unduh, unggah, hapus, pilih banyak |
+| Layar                | Isi                                                       | Aksi utama                                   |
+| -------------------- | --------------------------------------------------------- | -------------------------------------------- |
+| Daftar Server        | kartu host + sparkline + status                           | buka detail, tambah, long-press → ubah/hapus |
+| Detail Host          | chip status, tombol terminal, 4 kartu metrik, grafik      | ganti rentang, terminal, segarkan            |
+| Tambah/Ubah Host     | form + perintah pasang + status menunggu                  | salin perintah, simpan, rotasi token         |
+| Terminal             | viewport + baris tombol tambahan                          | ketik, salin/tempel, sambung ulang           |
+| Berkas (SFTP) `v1.5` | breadcrumb, daftar berkas, baris status, antrean transfer | buka, unduh, unggah, hapus, pilih banyak     |
 
 ### 5.3 Daftar Server
 
@@ -528,16 +532,16 @@ sama dengan modul lain (`AppPreferences.pinnedModule`).
 └────────────────────────────────────────────────┘
 ```
 
-| Elemen | Ukuran / gaya |
-| --- | --- |
-| Padding layar | 16dp kiri-kanan, 10dp antar kartu |
-| Header | `ModuleHeader`; aksi `+` = `FilledTonalIconButton`, 40dp, warna aksen modul |
-| Nama host | `titleMedium` 16sp sans semibold, 1 baris + elipsis |
-| Status | dot 8dp + label `labelSmall` (12sp); online = aksen sukses, offline = `onSurfaceVariant` |
-| Angka | serif 13sp semibold, `tnum` bila tersedia; `—` untuk null |
-| Sparkline | tinggi 40dp, lebar penuh, tanpa grid, titik terakhir 3dp |
-| Kartu offline | `surfaceContainer` + border 1dp `outlineVariant`; sparkline diganti teks |
-| Long-press kartu | `ModalBottomSheet`: Ubah · Rotasi token · Hapus |
+| Elemen           | Ukuran / gaya                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| Padding layar    | 16dp kiri-kanan, 10dp antar kartu                                                        |
+| Header           | `ModuleHeader`; aksi `+` = `FilledTonalIconButton`, 40dp, warna aksen modul              |
+| Nama host        | `titleMedium` 16sp sans semibold, 1 baris + elipsis                                      |
+| Status           | dot 8dp + label `labelSmall` (12sp); online = aksen sukses, offline = `onSurfaceVariant` |
+| Angka            | serif 13sp semibold, `tnum` bila tersedia; `—` untuk null                                |
+| Sparkline        | tinggi 40dp, lebar penuh, tanpa grid, titik terakhir 3dp                                 |
+| Kartu offline    | `surfaceContainer` + border 1dp `outlineVariant`; sparkline diganti teks                 |
+| Long-press kartu | `ModalBottomSheet`: Ubah · Rotasi token · Hapus                                          |
 
 Alasan sparkline di daftar: membedakan "CPU 90 % karena memang sibuk" dari "CPU 90 % karena baru
 melonjak 10 detik lalu" — angka tunggal tidak bisa.
@@ -578,14 +582,14 @@ melonjak 10 detik lalu" — angka tunggal tidak bisa.
 └────────────────────────────────────────────────┘
 ```
 
-| Bagian | Tinggi | Catatan |
-| --- | --- | --- |
-| Tombol terminal | 52dp | **selalu terlihat**, bukan di menu ⋮ |
-| Segmented rentang | 40dp | 4 pilihan; state disimpan per host |
-| Kartu CPU | ± 190dp | hero: angka 34sp `TaskifyTextStyles.numeric` |
-| Kartu memori/disk | dinamis | baris disk mengikuti jumlah mount (maks 8) |
-| Kartu jaringan | ± 150dp | rx = aksen, tx = 60 % aksen |
-| Footer | 20dp | load, uptime, interval |
+| Bagian            | Tinggi  | Catatan                                      |
+| ----------------- | ------- | -------------------------------------------- |
+| Tombol terminal   | 52dp    | **selalu terlihat**, bukan di menu ⋮         |
+| Segmented rentang | 40dp    | 4 pilihan; state disimpan per host           |
+| Kartu CPU         | ± 190dp | hero: angka 34sp `TaskifyTextStyles.numeric` |
+| Kartu memori/disk | dinamis | baris disk mengikuti jumlah mount (maks 8)   |
+| Kartu jaringan    | ± 150dp | rx = aksen, tx = 60 % aksen                  |
+| Footer            | 20dp    | load, uptime, interval                       |
 
 Perilaku penting:
 
@@ -649,11 +653,11 @@ ditolak 401"). Tidak perlu mengetik nama host — itu ritual yang tidak menambah
 
 ### 5.6 Matriks state
 
-| Layar | Memuat | Kosong | Offline + cache | Gagal tanpa cache |
-| --- | --- | --- | --- | --- |
-| Daftar | `ListSkeleton` 3 kartu | `EmptyState` + "Tambah server" | daftar + banner "Data 14.02" | `EmptyState` galat + "Coba lagi" |
-| Detail | kerangka kartu (bukan spinner penuh) | "Belum ada sampel" + perintah periksa | grafik diredupkan 45 % + label umur | kartu galat, tombol terminal **tetap aktif** |
-| Terminal | "Menyambung…" + dot berdenyut | — | banner "Terputus · mencoba 2/5" | pesan + "Ubah host" |
+| Layar    | Memuat                               | Kosong                                | Offline + cache                     | Gagal tanpa cache                            |
+| -------- | ------------------------------------ | ------------------------------------- | ----------------------------------- | -------------------------------------------- |
+| Daftar   | `ListSkeleton` 3 kartu               | `EmptyState` + "Tambah server"        | daftar + banner "Data 14.02"        | `EmptyState` galat + "Coba lagi"             |
+| Detail   | kerangka kartu (bukan spinner penuh) | "Belum ada sampel" + perintah periksa | grafik diredupkan 45 % + label umur | kartu galat, tombol terminal **tetap aktif** |
+| Terminal | "Menyambung…" + dot berdenyut        | —                                     | banner "Terputus · mencoba 2/5"     | pesan + "Ubah host"                          |
 
 Aturan: **terminal tidak pernah bergantung pada metrik**. Kalau API metrik mati, tombol terminal
 tetap berfungsi.
@@ -672,14 +676,14 @@ tetap berfungsi.
 
 ### 5.8 Nada teks
 
-| Konteks | Teks |
-| --- | --- |
-| Kosong | "Belum ada server. Tambahkan VPS pertamamu — satu perintah, selesai." |
-| Offline | "Terakhir mengirim 14 menit lalu." (bukan "Koneksi gagal") |
-| Menunggu | "Menunggu data pertama…" + timer |
-| Token | "Token hanya ditampilkan sekali. Kalau hilang, rotasi." |
-| Host key berubah | "Kunci host berubah. Koneksi dihentikan sampai kamu memverifikasinya." |
-| Hapus | "Hapus vps-jakarta? Riwayat 7 hari ikut hilang dan agent akan ditolak." |
+| Konteks          | Teks                                                                    |
+| ---------------- | ----------------------------------------------------------------------- |
+| Kosong           | "Belum ada server. Tambahkan VPS pertamamu — satu perintah, selesai."   |
+| Offline          | "Terakhir mengirim 14 menit lalu." (bukan "Koneksi gagal")              |
+| Menunggu         | "Menunggu data pertama…" + timer                                        |
+| Token            | "Token hanya ditampilkan sekali. Kalau hilang, rotasi."                 |
+| Host key berubah | "Kunci host berubah. Koneksi dihentikan sampai kamu memverifikasinya."  |
+| Hapus            | "Hapus vps-jakarta? Riwayat 7 hari ikut hilang dan agent akan ditolak." |
 
 Tidak ada seru, tidak ada "Oops!". Kalimat pendek, kata kerja konkret.
 
@@ -707,10 +711,10 @@ dalam sesi terminal, di mana konteksnya jelas.
 Status memakai token semantik baru (nilai sama dengan aksen modul yang sudah ada, supaya tidak
 menambah warna):
 
-| Token | Terang | Gelap | Dipakai |
-| --- | --- | --- | --- |
-| `TaskifyStatus.ok` | `#2A603C` | `#8FD4A4` | online, metrik normal |
-| `TaskifyStatus.warn` | `#8C4A00` | `#FFB86B` | ≥ 80 % ambang, data basi |
+| Token                  | Terang    | Gelap     | Dipakai                             |
+| ---------------------- | --------- | --------- | ----------------------------------- |
+| `TaskifyStatus.ok`     | `#2A603C` | `#8FD4A4` | online, metrik normal               |
+| `TaskifyStatus.warn`   | `#8C4A00` | `#FFB86B` | ≥ 80 % ambang, data basi            |
 | `TaskifyStatus.danger` | `#8B2635` | `#F2A0AA` | ≥ ambang, offline, host key berubah |
 
 Grafik: satu warna aksen per metrik + gradien vertikal 22 % → 0 %. Kalau nilai melewati ambang,
@@ -718,18 +722,18 @@ garis dan isian berganti ke `danger` (bukan menambah legenda).
 
 ### 6.2 Tipografi per elemen
 
-| Elemen | Gaya | Ukuran |
-| --- | --- | --- |
-| Judul modul | `headlineSmall` serif medium | 24sp |
-| Nama host di detail | `titleLarge` serif | 22sp |
-| Nama host di kartu | `titleMedium` sans semibold | 16sp |
-| Angka hero | `TaskifyTextStyles.numeric` serif | 34sp |
-| Angka kartu | serif semibold baru `metric` | 20sp |
-| Label metrik | `labelSmall` kapital, 0,06em | 11sp |
-| Isi/penjelasan | `bodyMedium` | 14sp |
-| Timestamp | `labelSmall` | 11sp |
-| Perintah di kartu salin | `TaskifyTextStyles.code` mono | 13sp |
-| Terminal | JetBrains Mono | 13sp (10–20, pinch) |
+| Elemen                  | Gaya                              | Ukuran              |
+| ----------------------- | --------------------------------- | ------------------- |
+| Judul modul             | `headlineSmall` serif medium      | 24sp                |
+| Nama host di detail     | `titleLarge` serif                | 22sp                |
+| Nama host di kartu      | `titleMedium` sans semibold       | 16sp                |
+| Angka hero              | `TaskifyTextStyles.numeric` serif | 34sp                |
+| Angka kartu             | serif semibold baru `metric`      | 20sp                |
+| Label metrik            | `labelSmall` kapital, 0,06em      | 11sp                |
+| Isi/penjelasan          | `bodyMedium`                      | 14sp                |
+| Timestamp               | `labelSmall`                      | 11sp                |
+| Perintah di kartu salin | `TaskifyTextStyles.code` mono     | 13sp                |
+| Terminal                | JetBrains Mono                    | 13sp (10–20, pinch) |
 
 `TaskifyTextStyles` mendapat satu entri:
 
@@ -743,48 +747,48 @@ lebarnya. Karena itu angka hero **tidak** dihitung ulang tiap frame (bagian 8.4)
 
 ### 6.3 Bentuk, jarak, elevasi
 
-| Token | Nilai | Dipakai |
-| --- | --- | --- |
-| `shapes.large` | 22dp | kartu metrik, kartu host |
-| `shapes.medium` | 16dp | field, blok perintah |
-| `shapes.small` | 10dp | chip, segmented, tombol tambahan |
-| Padding kartu | 14dp | sama dengan `NotesWidget` |
-| Jarak antar kartu | 10dp | sama dengan grid Catatan |
-| Jarak antar seksi | 20dp | |
-| Elevasi | 0 | kertas: kartu dibedakan oleh `surfaceContainer` + border tipis |
-| Border | 1dp `outlineVariant` | hanya pada kartu offline/perhatian |
+| Token             | Nilai                | Dipakai                                                        |
+| ----------------- | -------------------- | -------------------------------------------------------------- |
+| `shapes.large`    | 22dp                 | kartu metrik, kartu host                                       |
+| `shapes.medium`   | 16dp                 | field, blok perintah                                           |
+| `shapes.small`    | 10dp                 | chip, segmented, tombol tambahan                               |
+| Padding kartu     | 14dp                 | sama dengan `NotesWidget`                                      |
+| Jarak antar kartu | 10dp                 | sama dengan grid Catatan                                       |
+| Jarak antar seksi | 20dp                 |                                                                |
+| Elevasi           | 0                    | kertas: kartu dibedakan oleh `surfaceContainer` + border tipis |
+| Border            | 1dp `outlineVariant` | hanya pada kartu offline/perhatian                             |
 
 ### 6.4 Ikon
 
-| Keperluan | Ikon |
-| --- | --- |
-| Modul | `Icons.Outlined.Dns` |
-| Terminal | `Icons.Outlined.Terminal` |
-| Status online/offline | titik 8dp (bukan ikon) |
-| Peringatan | `Icons.Outlined.WarningAmber` |
-| Salin | `Icons.Outlined.ContentCopy` |
-| Rotasi token | `Icons.Outlined.Autorenew` |
-| Hapus | `Icons.Outlined.DeleteOutline` |
-| Segarkan | `Icons.Outlined.Refresh` |
-| Jaringan | `Icons.Outlined.SwapVert` |
+| Keperluan             | Ikon                           |
+| --------------------- | ------------------------------ |
+| Modul                 | `Icons.Outlined.Dns`           |
+| Terminal              | `Icons.Outlined.Terminal`      |
+| Status online/offline | titik 8dp (bukan ikon)         |
+| Peringatan            | `Icons.Outlined.WarningAmber`  |
+| Salin                 | `Icons.Outlined.ContentCopy`   |
+| Rotasi token          | `Icons.Outlined.Autorenew`     |
+| Hapus                 | `Icons.Outlined.DeleteOutline` |
+| Segarkan              | `Icons.Outlined.Refresh`       |
+| Jaringan              | `Icons.Outlined.SwapVert`      |
 
 Ikon aksi 24dp; ikon inline dalam teks 18dp; `contentDescription` selalu ada (kecuali dekoratif).
 
 ### 6.5 Spesifikasi grafik
 
-| Aspek | Nilai |
-| --- | --- |
-| Tinggi (detail) | 96dp; sparkline daftar 40dp; widget tanpa grafik di v1 |
-| Garis | 1,6dp, `StrokeCap.Round`, `StrokeJoin.Round` |
-| Isian | gradien vertikal aksen 22 % → 0 % |
-| Grid | 3 garis horizontal, `onSurface` 8 %, 1dp |
-| Label waktu | 3 titik (awal/tengah/akhir), 10sp, `onSurfaceVariant` |
-| Titik terakhir | lingkaran 3dp + halo 8dp 20 % (hanya rentang 1 j) |
-| Crosshair | garis 1dp 45 %, bubble nilai + waktu, radius 10dp |
-| Celah data | `Path` terputus (bukan garis lurus) |
-| Ambang | garis putus 1dp (`PathEffect.dashPathEffect`) warna `warn` |
-| Kosong | garis putus abu + "Belum cukup data" 12sp |
-| Animasi | reveal kiri→kanan 650 ms (bagian 8) |
+| Aspek           | Nilai                                                      |
+| --------------- | ---------------------------------------------------------- |
+| Tinggi (detail) | 96dp; sparkline daftar 40dp; widget tanpa grafik di v1     |
+| Garis           | 1,6dp, `StrokeCap.Round`, `StrokeJoin.Round`               |
+| Isian           | gradien vertikal aksen 22 % → 0 %                          |
+| Grid            | 3 garis horizontal, `onSurface` 8 %, 1dp                   |
+| Label waktu     | 3 titik (awal/tengah/akhir), 10sp, `onSurfaceVariant`      |
+| Titik terakhir  | lingkaran 3dp + halo 8dp 20 % (hanya rentang 1 j)          |
+| Crosshair       | garis 1dp 45 %, bubble nilai + waktu, radius 10dp          |
+| Celah data      | `Path` terputus (bukan garis lurus)                        |
+| Ambang          | garis putus 1dp (`PathEffect.dashPathEffect`) warna `warn` |
+| Kosong          | garis putus abu + "Belum cukup data" 12sp                  |
+| Animasi         | reveal kiri→kanan 650 ms (bagian 8)                        |
 
 Implementasi: `drawWithCache` + `Path` yang di-`remember` berdasarkan `(points, size)`, tanpa
 alokasi di dalam `draw`. Tidak ada library grafik.
@@ -846,12 +850,12 @@ tint modul (dihitung saat implementasi, bukan diasumsikan).
 
 ### 7.3 Insets & IME
 
-| Area | Perlakuan |
-| --- | --- |
-| Status bar | `statusBarsPadding` di header; terminal `WindowInsets.safeDrawing` |
+| Area           | Perlakuan                                                                 |
+| -------------- | ------------------------------------------------------------------------- |
+| Status bar     | `statusBarsPadding` di header; terminal `WindowInsets.safeDrawing`        |
 | Navigation bar | padding bawah pada daftar/detail; terminal: `safeDrawing` horizontal saja |
-| IME | `imePadding` pada baris tombol tambahan supaya tidak tertutup |
-| Keyboard fisik | `Ctrl/⌘ K` tetap Spotlight; di terminal semua kunci diteruskan ke sesi |
+| IME            | `imePadding` pada baris tombol tambahan supaya tidak tertutup             |
+| Keyboard fisik | `Ctrl/⌘ K` tetap Spotlight; di terminal semua kunci diteruskan ke sesi    |
 
 ### 7.4 Terminal di lanskap
 
@@ -868,20 +872,20 @@ Semua memakai `TaskifyMotion` yang sudah ada — tidak ada durasi baru yang dika
 
 ### 8.1 Tabel gerak
 
-| Interaksi | Spesifikasi | Alasan |
-| --- | --- | --- |
-| Daftar → detail | `screenOffset` spring(0,95 / 420) + `screenFloat` | push hierarkis, sama dengan modul lain |
-| Detail → terminal | `fadeThroughIn(0.98f)` / `fadeThroughOut(0.98f)` | pergantian mode, bukan halaman baru |
-| Ganti rentang | `AnimatedContent` fade 160 ms + grafik reveal 320 ms | data berubah, posisi layar tidak |
-| Grafik pertama muncul | clip kiri→kanan, 650 ms `LinearOutSlowInEasing` | memperlihatkan arah waktu |
-| Angka hero berubah | fade + geser 8dp, 200 ms | angka tidak "menghitung" (lebar Fraunces bergeser) |
-| Bar memori/disk | `animateFloatAsState` spring(1 / 380) | perubahan halus, tidak memantul |
-| Dot "online" | alpha 0,55 ↔ 1, 2,4 s, hanya saat layar terlihat | tanda hidup, bukan distraksi |
-| Dot "menyambung" (terminal) | alpha 0,3 ↔ 1, 900 ms | membedakan dari "online" |
-| Badge modul (ada alert) | scale 0,6 → 1, spring(0,9 / 500) | muncul sekali, tidak berulang |
-| Snackbar "Token disalin" | Material default | konsisten |
-| Kursor terminal | blink 1,2 s (xterm) | bawaan terminal |
-| Widget | tidak ada animasi | sistem yang mengatur |
+| Interaksi                   | Spesifikasi                                          | Alasan                                             |
+| --------------------------- | ---------------------------------------------------- | -------------------------------------------------- |
+| Daftar → detail             | `screenOffset` spring(0,95 / 420) + `screenFloat`    | push hierarkis, sama dengan modul lain             |
+| Detail → terminal           | `fadeThroughIn(0.98f)` / `fadeThroughOut(0.98f)`     | pergantian mode, bukan halaman baru                |
+| Ganti rentang               | `AnimatedContent` fade 160 ms + grafik reveal 320 ms | data berubah, posisi layar tidak                   |
+| Grafik pertama muncul       | clip kiri→kanan, 650 ms `LinearOutSlowInEasing`      | memperlihatkan arah waktu                          |
+| Angka hero berubah          | fade + geser 8dp, 200 ms                             | angka tidak "menghitung" (lebar Fraunces bergeser) |
+| Bar memori/disk             | `animateFloatAsState` spring(1 / 380)                | perubahan halus, tidak memantul                    |
+| Dot "online"                | alpha 0,55 ↔ 1, 2,4 s, hanya saat layar terlihat     | tanda hidup, bukan distraksi                       |
+| Dot "menyambung" (terminal) | alpha 0,3 ↔ 1, 900 ms                                | membedakan dari "online"                           |
+| Badge modul (ada alert)     | scale 0,6 → 1, spring(0,9 / 500)                     | muncul sekali, tidak berulang                      |
+| Snackbar "Token disalin"    | Material default                                     | konsisten                                          |
+| Kursor terminal             | blink 1,2 s (xterm)                                  | bawaan terminal                                    |
+| Widget                      | tidak ada animasi                                    | sistem yang mengatur                               |
 
 ### 8.2 Yang **tidak** dianimasikan
 
@@ -912,15 +916,15 @@ getaran. Kalau nanti Fraunces versi variabel mendukung `tnum`, animasi angka bis
 
 ### 9.1 Pilihan pustaka
 
-| Bagian | Kandidat | Lisensi | Keputusan |
-| --- | --- | --- | --- |
-| SSH | `mwiede/jsch` | BSD-3 | **dipakai** — fork aktif, Android-friendly, `keyboard-interactive`, `setPtySize` |
-| SSH | `sshj` | Apache-2.0 | ditolak: bug parsing Ed25519 di Android masih terbuka (issue #1032) |
-| SSH | Apache MINA SSHD | Apache-2.0 | cadangan: lebih besar, NIO di Android belum terbukti |
-| Emulator | **xterm.js 6** | MIT | **dipakai** — VT lengkap, truecolor, 6.0.0 rilis terbaru |
-| Emulator | Termux `terminal-view` | **GPLv3** | ditolak: menularkan lisensi ke seluruh Taskify |
-| Emulator | ConnectBot `vt320` | Apache-2.0 | cadangan: tanpa truecolor, tidak dirawat |
-| Emulator | tulis sendiri | — | ditolak: bug CSI tidak ada habisnya |
+| Bagian   | Kandidat               | Lisensi    | Keputusan                                                                        |
+| -------- | ---------------------- | ---------- | -------------------------------------------------------------------------------- |
+| SSH      | `mwiede/jsch`          | BSD-3      | **dipakai** — fork aktif, Android-friendly, `keyboard-interactive`, `setPtySize` |
+| SSH      | `sshj`                 | Apache-2.0 | ditolak: bug parsing Ed25519 di Android masih terbuka (issue #1032)              |
+| SSH      | Apache MINA SSHD       | Apache-2.0 | cadangan: lebih besar, NIO di Android belum terbukti                             |
+| Emulator | **xterm.js 6**         | MIT        | **dipakai** — VT lengkap, truecolor, 6.0.0 rilis terbaru                         |
+| Emulator | Termux `terminal-view` | **GPLv3**  | ditolak: menularkan lisensi ke seluruh Taskify                                   |
+| Emulator | ConnectBot `vt320`     | Apache-2.0 | cadangan: tanpa truecolor, tidak dirawat                                         |
+| Emulator | tulis sendiri          | —          | ditolak: bug CSI tidak ada habisnya                                              |
 
 Kode ServerBox **tidak** disalin (AGPL-3.0). Yang diambil hanya pola: host key di-pin,
 `WidgetStore` menyimpan token terenkripsi, dan pemisahan "jaringan di worker, widget hanya baca".
@@ -962,7 +966,7 @@ TerminalActivity/Composable ──► TerminalSession (holder + ring buffer 256 
 - Service start saat sesi tersambung, stop saat terputus/keluar.
 - Notifikasi: "Terminal · vps-jakarta", isi "Sesi aktif 00:12", aksi **Putuskan**.
 - Tipe `specialUse` + `<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-  android:value="ssh_terminal"/>`. Alasan: `dataSync` dibatasi 6 jam/24 jam di Android 15+ dan
+android:value="ssh_terminal"/>`. Alasan: `dataSync` dibatasi 6 jam/24 jam di Android 15+ dan
   sesi SSH bukan transfer data. Catatan: kalau Taskify suatu hari masuk Play Store, deklarasi
   `specialUse` harus dijustifikasi saat review.
 - `FLAG_KEEP_SCREEN_ON` selama sesi terlihat (bisa dimatikan di pengaturan terminal).
@@ -979,13 +983,13 @@ TerminalActivity/Composable ──► TerminalSession (holder + ring buffer 256 
   `WebViewAssetLoader` — **tanpa jaringan**, tanpa CDN.
 - Jembatan:
 
-| Arah | Mekanisme |
-| --- | --- |
+| Arah        | Mekanisme                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------- |
 | SSH → layar | byte → base64 → `@JavascriptInterface write(b64)` → `atob` → `Uint8Array` → `term.write` |
-| Layar → SSH | `term.onData` → `@JavascriptInterface input(String)` → `toByteArray(UTF_8)` |
-| Ukuran | `addon-fit` → `@JavascriptInterface resize(cols, rows)` → `setPtySize` |
-| Salin | `onSelectionChange` → tombol "Salin" muncul di bar atas |
-| Tempel | `term.paste()` (bracketed paste bila shell mendukung) |
+| Layar → SSH | `term.onData` → `@JavascriptInterface input(String)` → `toByteArray(UTF_8)`              |
+| Ukuran      | `addon-fit` → `@JavascriptInterface resize(cols, rows)` → `setPtySize`                   |
+| Salin       | `onSelectionChange` → tombol "Salin" muncul di bar atas                                  |
+| Tempel      | `term.paste()` (bracketed paste bila shell mendukung)                                    |
 
 Base64 dipakai supaya karakter UTF-8 multi-byte tidak terpotong di tengah — kesalahan klasik
 terminal buatan sendiri.
@@ -994,7 +998,7 @@ terminal buatan sendiri.
 - Tema gelap tetap (bagian 1): latar `#151712`, teks `#EDE7DA`, 16 warna ANSI ditentukan manual
   agar kontras ≥ 4,5:1 di latar itu.
 - Baris tombol tambahan (yang tidak ada di keyboard Android): `ESC TAB CTRL ALT ← ↓ ↑ → ^C ^D | ~`.
-  `CTRL` dan `ALT` bersifat *sticky*: menyala sampai tombol berikutnya ditekan.
+  `CTRL` dan `ALT` bersifat _sticky_: menyala sampai tombol berikutnya ditekan.
 - Tempel multi-baris → dialog konfirmasi ("Tempel 14 baris?") sebelum dikirim. Ini bukan
   kenarsisan: satu tempel yang salah bisa menghapus berkas.
 - Tautan di output (`addon-web-links`) dibuka lewat `CustomTabs` setelah konfirmasi, bukan
@@ -1004,13 +1008,13 @@ terminal buatan sendiri.
 
 Chip kecil di atas keyboard (bisa disembunyikan):
 
-| Chip | Perintah | Dari mana |
-| --- | --- | --- |
-| `df -h` | cek disk | kartu Disk |
-| `free -h` | cek memori | kartu Memori |
-| `uptime` | beban | footer detail |
-| `systemctl --failed` | layanan gagal | overflow detail |
-| `docker ps` | kontainer | overflow detail (hanya jika ada Docker) |
+| Chip                 | Perintah      | Dari mana                               |
+| -------------------- | ------------- | --------------------------------------- |
+| `df -h`              | cek disk      | kartu Disk                              |
+| `free -h`            | cek memori    | kartu Memori                            |
+| `uptime`             | beban         | footer detail                           |
+| `systemctl --failed` | layanan gagal | overflow detail                         |
+| `docker ps`          | kontainer     | overflow detail (hanya jika ada Docker) |
 
 Semua perintah **read-only**, dikirim ke sesi (tidak dijalankan otomatis tanpa terminal terlihat).
 Dari kartu Disk, tombol "Periksa di terminal" membuka terminal host yang sama lalu menjalankan
@@ -1018,13 +1022,13 @@ Dari kartu Disk, tombol "Periksa di terminal" membuka terminal host yang sama la
 
 ### 9.7 Autentikasi
 
-| Metode | v1 | Catatan |
-| --- | --- | --- |
-| Kunci publik | ✅ | default; satu-satunya yang disarankan |
-| Kata sandi | ⚠️ | didukung, **tidak disimpan**; diminta tiap sesi |
-| `keyboard-interactive` (2FA) | ✅ | tantangan ditampilkan sebagai field; mendukung beberapa ronde |
-| Agen SSH (`ssh-agent`) | ❌ | tidak ada di Android tanpa aplikasi lain |
-| `ssh-rsa` (SHA-1) | ❌ | dinonaktifkan; server modern sudah memakai `rsa-sha2-*` |
+| Metode                       | v1  | Catatan                                                       |
+| ---------------------------- | --- | ------------------------------------------------------------- |
+| Kunci publik                 | ✅  | default; satu-satunya yang disarankan                         |
+| Kata sandi                   | ⚠️  | didukung, **tidak disimpan**; diminta tiap sesi               |
+| `keyboard-interactive` (2FA) | ✅  | tantangan ditampilkan sebagai field; mendukung beberapa ronde |
+| Agen SSH (`ssh-agent`)       | ❌  | tidak ada di Android tanpa aplikasi lain                      |
+| `ssh-rsa` (SHA-1)            | ❌  | dinonaktifkan; server modern sudah memakai `rsa-sha2-*`       |
 
 ### 9.8 Batas yang jujur
 
@@ -1042,12 +1046,12 @@ Dari kartu Disk, tombol "Periksa di terminal" membuka terminal host yang sama la
 
 Terminal dan berkas sama-sama berbicara SSH ke VPS. Karena itu:
 
-| Keputusan | Alasan |
-| --- | --- |
-| SFTP lewat `ChannelSftp` milik `mwiede/jsch` yang sudah dipakai | Nol dependensi baru; kunci, host-key pin, dan `Proxy`/jump host yang sama ikut terpakai |
-| Transfer **langsung HP → VPS** | Edge Function punya batas body 8 KB; menaruh berkas user di Postgres/Storage salah secara biaya dan privasi |
-| Tidak ada tabel baru di Supabase | Daftar berkas tidak disinkronkan; yang sudah ada hanya `vps_hosts` |
-| Kanal terpisah dari terminal | SFTP bisa jalan sambil shell aktif; satu `SSHClient` boleh membuka dua kanal |
+| Keputusan                                                       | Alasan                                                                                                      |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| SFTP lewat `ChannelSftp` milik `mwiede/jsch` yang sudah dipakai | Nol dependensi baru; kunci, host-key pin, dan `Proxy`/jump host yang sama ikut terpakai                     |
+| Transfer **langsung HP → VPS**                                  | Edge Function punya batas body 8 KB; menaruh berkas user di Postgres/Storage salah secara biaya dan privasi |
+| Tidak ada tabel baru di Supabase                                | Daftar berkas tidak disinkronkan; yang sudah ada hanya `vps_hosts`                                          |
+| Kanal terpisah dari terminal                                    | SFTP bisa jalan sambil shell aktif; satu `SSHClient` boleh membuka dua kanal                                |
 
 Konsekuensi jujur: berkas hanya bisa diakses **saat HP tersambung ke VPS**. Tidak ada "folder yang
 selalu ada" seperti Google Drive, dan tidak ada isi berkas tersimpan di HP kecuali yang kamu unduh.
@@ -1057,41 +1061,41 @@ selalu ada" seperti Google Drive, dan tidak ada isi berkas tersimpan di HP kecua
 Rute `ServerFilesRoute(hostId, path: String? = null)`, masuk dari ⋮ di detail host.
 Deep link `taskify://server/{id}/files`.
 
-| Bagian | Isi |
-| --- | --- |
-| Bar atas | panah kembali, nama host, ⋮ (folder baru, tampilkan tersembunyi, segarkan) |
-| Breadcrumb | `/` › `var` › `log` — ketuk untuk melompat; path panjang bisa digeser |
-| Daftar | folder dulu, lalu berkas; ikon per tipe; nama (satu baris, elipsis tengah), ukuran, waktu ubah |
-| Baris status | `12 item · 3 dipilih · 4,2 GB` atau progres transfer aktif |
-| FAB | unggah lewat SAF `OpenDocument`, bukan penjelajah penyimpanan sendiri |
+| Bagian       | Isi                                                                                            |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| Bar atas     | panah kembali, nama host, ⋮ (folder baru, tampilkan tersembunyi, segarkan)                     |
+| Breadcrumb   | `/` › `var` › `log` — ketuk untuk melompat; path panjang bisa digeser                          |
+| Daftar       | folder dulu, lalu berkas; ikon per tipe; nama (satu baris, elipsis tengah), ukuran, waktu ubah |
+| Baris status | `12 item · 3 dipilih · 4,2 GB` atau progres transfer aktif                                     |
+| FAB          | unggah lewat SAF `OpenDocument`, bukan penjelajah penyimpanan sendiri                          |
 
 Aksi per item (menu ⋮ di baris, atau long-press):
 
-| Aksi | Catatan |
-| --- | --- |
-| Buka | folder → masuk; berkas → pratinjau |
-| Pratinjau | gambar ≤ 8 MB; teks/log 200 KB pertama (mono, bisa cari); selain itu "Unduh untuk membuka" |
-| Unduh | SAF `CreateDocument`; nama dan folder tujuan dipilih pengguna |
-| Unggah | satu atau banyak berkas, ditulis ke path yang sedang dibuka |
-| Ganti nama / folder baru | `/` dan NUL ditolak; `..` dinormalkan |
-| Hapus | dialog menyebut path lengkap dan jumlah item; tidak ada undo |
-| Izin | oktet (`0644`), hanya bila user SSH punya hak |
-| Properti | path, ukuran, waktu, izin, pemilik, target symlink |
+| Aksi                     | Catatan                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------ |
+| Buka                     | folder → masuk; berkas → pratinjau                                                         |
+| Pratinjau                | gambar ≤ 8 MB; teks/log 200 KB pertama (mono, bisa cari); selain itu "Unduh untuk membuka" |
+| Unduh                    | SAF `CreateDocument`; nama dan folder tujuan dipilih pengguna                              |
+| Unggah                   | satu atau banyak berkas, ditulis ke path yang sedang dibuka                                |
+| Ganti nama / folder baru | `/` dan NUL ditolak; `..` dinormalkan                                                      |
+| Hapus                    | dialog menyebut path lengkap dan jumlah item; tidak ada undo                               |
+| Izin                     | oktet (`0644`), hanya bila user SSH punya hak                                              |
+| Properti                 | path, ukuran, waktu, izin, pemilik, target symlink                                         |
 
 Multi-select: unduh, hapus, atau salin path. Tidak ada "pindah" di v1.5 — ganti nama + salin dua
 langkah lebih jujur daripada operasi yang bisa berhenti di tengah.
 
 ### 10.3 Transfer
 
-| Hal | Keputusan |
-| --- | --- |
-| Service | FGS tipe **`dataSync`** — ini memang sinkronisasi data, dan batas 6 jam/24 jam Android 15 tidak relevan untuk transfer |
-| Antrean | satu antrean, maksimal 2 transfer paralel; sisanya menunggu |
-| Progres | per berkas + total; notifikasi ringkas `2 dari 5 · 41 %`, bisa batal |
-| Resume | `get`/`put` dengan offset; koneksi putus → 3× backoff, lalu ditandai gagal dan bisa diulang |
-| Konflik | tujuan sudah ada → timpa / ganti nama / lewati, diingat untuk sisa antrean |
-| Streaming | langsung ke `contentResolver.openOutputStream`; berkas tidak pernah ditampung di memori |
-| Batas | tidak ada batas ukuran buatan; yang membatasi kuota VPS dan waktu |
+| Hal       | Keputusan                                                                                                              |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Service   | FGS tipe **`dataSync`** — ini memang sinkronisasi data, dan batas 6 jam/24 jam Android 15 tidak relevan untuk transfer |
+| Antrean   | satu antrean, maksimal 2 transfer paralel; sisanya menunggu                                                            |
+| Progres   | per berkas + total; notifikasi ringkas `2 dari 5 · 41 %`, bisa batal                                                   |
+| Resume    | `get`/`put` dengan offset; koneksi putus → 3× backoff, lalu ditandai gagal dan bisa diulang                            |
+| Konflik   | tujuan sudah ada → timpa / ganti nama / lewati, diingat untuk sisa antrean                                             |
+| Streaming | langsung ke `contentResolver.openOutputStream`; berkas tidak pernah ditampung di memori                                |
+| Batas     | tidak ada batas ukuran buatan; yang membatasi kuota VPS dan waktu                                                      |
 
 ### 10.4 Kasus tepi yang wajib benar
 
@@ -1131,13 +1135,13 @@ Yang ada: menelusuri, memindahkan berkas, dan mengintip isinya.
 
 ### 10.7 Ukuran pekerjaan
 
-| Bagian | Perkiraan |
-| --- | --- |
-| `:core:ssh` + `ChannelSftp`: daftar, unduh, unggah, hapus, ganti nama, mkdir, chmod | 3–4 hari |
-| Layar + state + multi-select + breadcrumb + pratinjau | 3–4 hari |
-| FGS transfer + antrean + resume + notifikasi progres | 2–3 hari |
-| Kasus tepi 10.4 + tes + golden | 2 hari |
-| **Total** | **± 10–13 hari**, satu PR `feat/vps-files` |
+| Bagian                                                                              | Perkiraan                                  |
+| ----------------------------------------------------------------------------------- | ------------------------------------------ |
+| `:core:ssh` + `ChannelSftp`: daftar, unduh, unggah, hapus, ganti nama, mkdir, chmod | 3–4 hari                                   |
+| Layar + state + multi-select + breadcrumb + pratinjau                               | 3–4 hari                                   |
+| FGS transfer + antrean + resume + notifikasi progres                                | 2–3 hari                                   |
+| Kasus tepi 10.4 + tes + golden                                                      | 2 hari                                     |
+| **Total**                                                                           | **± 10–13 hari**, satu PR `feat/vps-files` |
 
 Ditunda ke v2: arsip (zip/tar), pratinjau media, edit teks di tempat, pencarian isi berkas,
 bookmark, dan transfer antar dua host.
@@ -1148,12 +1152,12 @@ bookmark, dan transfer antar dua host.
 
 ### 11.1 Ambang
 
-| Alarm | Aturan | Contoh |
-| --- | --- | --- |
-| CPU tinggi | rata-rata 3 sampel terakhir ≥ `alert_cpu_pct` | "CPU 94 % selama 3 menit" |
-| Memori tinggi | sampel terakhir ≥ `alert_mem_pct` | "Memori 3,6 / 3,9 GB (92 %)" |
-| Disk penuh | mount terburuk ≥ `alert_disk_pct` | "/var 47,1 / 50 GB (94 %)" |
-| Offline | tidak ada sampel > `alert_offline_s` (default 5 mnt) | "vps-jakarta diam 14 menit" |
+| Alarm         | Aturan                                               | Contoh                       |
+| ------------- | ---------------------------------------------------- | ---------------------------- |
+| CPU tinggi    | rata-rata 3 sampel terakhir ≥ `alert_cpu_pct`        | "CPU 94 % selama 3 menit"    |
+| Memori tinggi | sampel terakhir ≥ `alert_mem_pct`                    | "Memori 3,6 / 3,9 GB (92 %)" |
+| Disk penuh    | mount terburuk ≥ `alert_disk_pct`                    | "/var 47,1 / 50 GB (94 %)"   |
+| Offline       | tidak ada sampel > `alert_offline_s` (default 5 mnt) | "vps-jakarta diam 14 menit"  |
 
 Anti-spam:
 
@@ -1190,16 +1194,16 @@ tidak ada harapan palsu.
 Urutan dipilih supaya bagian paling berisiko (terminal) terbukti lebih awal, dan supaya setiap
 fase menghasilkan sesuatu yang bisa dipakai.
 
-| Fase | Isi | Selesai kalau | Repo |
-| --- | --- | --- | --- |
-| **P0** ✅ | skema, `vps-ingest`, agent, README | `curl` dari mesin nyata → baris di Postgres; RLS diuji PGlite | webapp |
-| **P1** | `vps-hosts` + kolom ambang + `vps_series` + `schedule-vps-prune.sql`; `:core:domain:vps` + tes | `:core:domain:test` hijau; `create → token → ingest → series` jalan lewat `curl` | webapp + apk |
-| **P2** | `:core:data:vps` (api, cache, repo) + daftar & tambah host | tambah host nyata dari app; daftar bertahan setelah app dimatikan | apk |
-| **P3** | Terminal MVP: keygen, known hosts, sesi, xterm, FGS | bisa login ke VPS nyata, `htop` jalan, resize benar, putus/sambung ulang | apk |
-| **P4** | Detail + grafik + disk/jaringan + state offline | data nyata tampil, crosshair, dark mode, tanpa error saat jaringan mati | apk |
-| **P5** | WorkManager + widget + notifikasi ambang | widget ter-refresh tanpa membuka app; notifikasi muncul saat CPU dipaksa 100 % | apk |
-| **P6** | Berkas (SFTP) `v1.5`: `ChannelSftp`, layar, antrean transfer, FGS `dataSync` | unduh 1 GB lalu matikan layar → progres benar; resume setelah jaringan putus; hapus menampilkan path penuh | apk |
-| **P7** | polish: a11y, golden screenshot, animasi, dokumentasi, CI | `:app:compileDebugKotlin` + CI hijau; TalkBack membaca semua angka | apk |
+| Fase      | Isi                                                                                            | Selesai kalau                                                                                                      | Repo         |
+| --------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------ |
+| **P0** ✅ | skema, `vps-ingest`, agent, README                                                             | `curl` dari mesin nyata → baris di Postgres; RLS diuji PGlite                                                      | webapp       |
+| **P1** ✅ | `vps-hosts` + kolom ambang + `vps_series` + `schedule-vps-prune.sql`; `:core:domain:vps` + tes | `:core:domain:test` hijau (18 tes); 101 tes migrasi PGlite hijau; `create → token → ingest → series` teruji di SQL | webapp + apk |
+| **P2**    | `:core:data:vps` (api, cache, repo) + daftar & tambah host                                     | tambah host nyata dari app; daftar bertahan setelah app dimatikan                                                  | apk          |
+| **P3**    | Terminal MVP: keygen, known hosts, sesi, xterm, FGS                                            | bisa login ke VPS nyata, `htop` jalan, resize benar, putus/sambung ulang                                           | apk          |
+| **P4**    | Detail + grafik + disk/jaringan + state offline                                                | data nyata tampil, crosshair, dark mode, tanpa error saat jaringan mati                                            | apk          |
+| **P5**    | WorkManager + widget + notifikasi ambang                                                       | widget ter-refresh tanpa membuka app; notifikasi muncul saat CPU dipaksa 100 %                                     | apk          |
+| **P6**    | Berkas (SFTP) `v1.5`: `ChannelSftp`, layar, antrean transfer, FGS `dataSync`                   | unduh 1 GB lalu matikan layar → progres benar; resume setelah jaringan putus; hapus menampilkan path penuh         | apk          |
+| **P7**    | polish: a11y, golden screenshot, animasi, dokumentasi, CI                                      | `:app:compileDebugKotlin` + CI hijau; TalkBack membaca semua angka                                                 | apk          |
 
 Perkiraan kasar: ± 6.500 baris Kotlin (± 1.500 di antaranya layar Berkas) + 900 baris SQL/TS,
 7 PR. Bukan janji tanggal.
@@ -1222,16 +1226,16 @@ Dokumen ini ikut di PR webapp pertama (`docs/RANCANGAN-VPS.md`), lalu ditautkan 
 
 ### 13.1 Yang diuji lokal (murah)
 
-| Lapisan | Alat | Isi |
-| --- | --- | --- |
-| `core:domain:vps` | JUnit | health, histeresis alert, cooldown, merge cache, format angka, bucketing |
-| `core:data:vps` | fake `VpsRemote`/`VpsCacheStore` | urutan cache→live, error tidak menghapus cache, logout membersihkan |
-| `core:ssh` | JUnit + fake socket | format kunci, fingerprint, tolak host key berubah, prompt keyboard-interactive |
-| SQL | PGlite (`supabase/tests`) | DDL, RLS (pemilik lihat, orang lain 0, tulis ditolak), `vps_series` deterministik, `vps_prune` |
-| Agent | bash | `--print` dijalankan nyata (sudah); `install.sh` di container `debian:stable` bila memungkinkan |
-| UI | Compose + Robolectric | state matrix, golden terang/gelap |
-| `core:ssh` SFTP | JUnit + `ChannelSftp` palsu | normalisasi path, tolak `..`, offset resume, nama non-UTF8, tanpa path di log |
-| Berkas UI | Compose + Robolectric | kosong, memuat, galat izin, 50 ribu item, pilih banyak |
+| Lapisan           | Alat                             | Isi                                                                                             |
+| ----------------- | -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `core:domain:vps` | JUnit                            | health, histeresis alert, cooldown, merge cache, format angka, bucketing                        |
+| `core:data:vps`   | fake `VpsRemote`/`VpsCacheStore` | urutan cache→live, error tidak menghapus cache, logout membersihkan                             |
+| `core:ssh`        | JUnit + fake socket              | format kunci, fingerprint, tolak host key berubah, prompt keyboard-interactive                  |
+| SQL               | PGlite (`supabase/tests`)        | DDL, RLS (pemilik lihat, orang lain 0, tulis ditolak), `vps_series` deterministik, `vps_prune`  |
+| Agent             | bash                             | `--print` dijalankan nyata (sudah); `install.sh` di container `debian:stable` bila memungkinkan |
+| UI                | Compose + Robolectric            | state matrix, golden terang/gelap                                                               |
+| `core:ssh` SFTP   | JUnit + `ChannelSftp` palsu      | normalisasi path, tolak `..`, offset resume, nama non-UTF8, tanpa path di log                   |
+| Berkas UI         | Compose + Robolectric            | kosong, memuat, galat izin, 50 ribu item, pilih banyak                                          |
 
 ### 13.2 Yang **tidak** dijalankan lokal
 
@@ -1273,20 +1277,20 @@ Lokal hanya `:core:domain:test` dan `:app:compileDebugKotlin` dengan
 
 ## 14. Risiko
 
-| Risiko | Kemungkinan | Dampak | Mitigasi |
-| --- | --- | --- | --- |
-| xterm.js + IME OEM bermasalah | Sedang | Tinggi | baris tombol tambahan; uji di 3 OEM; cadangan `vt320` |
-| JSch ECDSA ditolak server lama | Rendah | Sedang | tampilkan opsi `rsa-sha2-256` 3072-bit; jangan `ssh-rsa` SHA-1 |
-| FGS `specialUse` ditolak Play (jika publikasi) | Sedang | Sedang | Taskify dipasang via APK; kalau ke Play, siapkan justifikasi atau turun ke `dataSync` |
-| Doze menunda worker berjam-jam | Tinggi | Sedang | tulis "±15 menit"; jangan janjikan realtime; v2 Web Push |
-| Token tertinggal di riwayat shell | Sedang | Tinggi | installer menanyakan token (tidak di command); env 0600 |
-| Sesi mati saat layar mati di OEM agresif | Sedang | Sedang | FGS + notifikasi; wake lock menyusul bila terbukti perlu |
-| Grafik "terlihat kosong" padahal data ada | Rendah | Sedang | uji bucketing dengan data tidak rata; `n` per bucket bisa ditampilkan di tooltip |
-| Data 7 hari membengkak | Rendah | Rendah | `vps_prune` harian; batas 10 host; 60 detik minimum |
-| Klien menimpa berkas sistem VPS | Sedang | Tinggi | path lengkap di dialog; tanpa hapus rekursif; tanpa root otomatis; host key tetap dipin |
-| Transfer putus di tengah berkas besar | Tinggi | Sedang | resume offset + 3× backoff; ditandai gagal dan bisa diulang manual |
-| Nama berkas non-UTF8 bikin galat | Sedang | Rendah | byte asli disimpan, tampilan pakai pengganti; uji di `core:ssh` |
-| AGPL ServerBox tanpa sengaja tersalin | Rendah | Tinggi | hanya pola; tidak ada file/comments dari repo itu; reviewer wajib cek |
+| Risiko                                         | Kemungkinan | Dampak | Mitigasi                                                                                |
+| ---------------------------------------------- | ----------- | ------ | --------------------------------------------------------------------------------------- |
+| xterm.js + IME OEM bermasalah                  | Sedang      | Tinggi | baris tombol tambahan; uji di 3 OEM; cadangan `vt320`                                   |
+| JSch ECDSA ditolak server lama                 | Rendah      | Sedang | tampilkan opsi `rsa-sha2-256` 3072-bit; jangan `ssh-rsa` SHA-1                          |
+| FGS `specialUse` ditolak Play (jika publikasi) | Sedang      | Sedang | Taskify dipasang via APK; kalau ke Play, siapkan justifikasi atau turun ke `dataSync`   |
+| Doze menunda worker berjam-jam                 | Tinggi      | Sedang | tulis "±15 menit"; jangan janjikan realtime; v2 Web Push                                |
+| Token tertinggal di riwayat shell              | Sedang      | Tinggi | installer menanyakan token (tidak di command); env 0600                                 |
+| Sesi mati saat layar mati di OEM agresif       | Sedang      | Sedang | FGS + notifikasi; wake lock menyusul bila terbukti perlu                                |
+| Grafik "terlihat kosong" padahal data ada      | Rendah      | Sedang | uji bucketing dengan data tidak rata; `n` per bucket bisa ditampilkan di tooltip        |
+| Data 7 hari membengkak                         | Rendah      | Rendah | `vps_prune` harian; batas 10 host; 60 detik minimum                                     |
+| Klien menimpa berkas sistem VPS                | Sedang      | Tinggi | path lengkap di dialog; tanpa hapus rekursif; tanpa root otomatis; host key tetap dipin |
+| Transfer putus di tengah berkas besar          | Tinggi      | Sedang | resume offset + 3× backoff; ditandai gagal dan bisa diulang manual                      |
+| Nama berkas non-UTF8 bikin galat               | Sedang      | Rendah | byte asli disimpan, tampilan pakai pengganti; uji di `core:ssh`                         |
+| AGPL ServerBox tanpa sengaja tersalin          | Rendah      | Tinggi | hanya pola; tidak ada file/comments dari repo itu; reviewer wajib cek                   |
 
 ---
 
@@ -1295,18 +1299,18 @@ Lokal hanya `:core:domain:test` dan `:app:compileDebugKotlin` dengan
 Saya sudah memilih default untuk semuanya; bagian ini supaya kamu bisa membantah **sebelum**
 kodenya ditulis.
 
-| # | Pertanyaan | Default saya | Kenapa |
-| --- | --- | --- | --- |
-| 1 | Nama modul: **"Server"** atau "VPS"? | **Server** | Mencakup VPS, dedikasi, homelab; "VPS" terlalu sempit |
-| 2 | Terminal selalu gelap, atau ikut tema? | **Selalu gelap** | 16 warna ANSI tidak terbaca di latar terang |
-| 3 | Auto-`tmux` saat menyambung? | **Aktif**, bisa dimatikan | Reconnect memulihkan pekerjaan, bukan shell kosong |
-| 4 | Token lewat prompt installer, bukan di perintah? | **Ya** | Tidak tertinggal di `~/.bash_history` |
-| 5 | FGS `specialUse` (bukan `dataSync`)? | **Ya** | Tidak kena batas 6 jam Android 15 |
-| 6 | Notifikasi hanya saat worker jalan (±15 menit)? | **Ya, v1** | Tanpa FCM tidak ada jalur push; jangan menjanjikan realtime |
-| 7 | Berkas (SFTP) masuk v1.5, bukan v1? | **Ya** | v1 harus terpakai dulu; SFTP menambah kemampuan menulis ke VPS |
-| 8 | Transfer pakai FGS `dataSync` (bukan `specialUse`)? | **Ya** | Ini memang sinkronisasi data; jenis FGS harus sesuai peruntukan |
-| 9 | Hapus rekursif ada di v1.5? | **Tidak** | Satu ketukan salah bisa menghapus direktori sistem |
-| 10 | Pratinjau teks dibatasi 200 KB? | **Ya** | Cukup untuk log; mencegah HP menarik `syslog` 4 GB |
+| #   | Pertanyaan                                          | Default saya              | Kenapa                                                          |
+| --- | --------------------------------------------------- | ------------------------- | --------------------------------------------------------------- |
+| 1   | Nama modul: **"Server"** atau "VPS"?                | **Server**                | Mencakup VPS, dedikasi, homelab; "VPS" terlalu sempit           |
+| 2   | Terminal selalu gelap, atau ikut tema?              | **Selalu gelap**          | 16 warna ANSI tidak terbaca di latar terang                     |
+| 3   | Auto-`tmux` saat menyambung?                        | **Aktif**, bisa dimatikan | Reconnect memulihkan pekerjaan, bukan shell kosong              |
+| 4   | Token lewat prompt installer, bukan di perintah?    | **Ya**                    | Tidak tertinggal di `~/.bash_history`                           |
+| 5   | FGS `specialUse` (bukan `dataSync`)?                | **Ya**                    | Tidak kena batas 6 jam Android 15                               |
+| 6   | Notifikasi hanya saat worker jalan (±15 menit)?     | **Ya, v1**                | Tanpa FCM tidak ada jalur push; jangan menjanjikan realtime     |
+| 7   | Berkas (SFTP) masuk v1.5, bukan v1?                 | **Ya**                    | v1 harus terpakai dulu; SFTP menambah kemampuan menulis ke VPS  |
+| 8   | Transfer pakai FGS `dataSync` (bukan `specialUse`)? | **Ya**                    | Ini memang sinkronisasi data; jenis FGS harus sesuai peruntukan |
+| 9   | Hapus rekursif ada di v1.5?                         | **Tidak**                 | Satu ketukan salah bisa menghapus direktori sistem              |
+| 10  | Pratinjau teks dibatasi 200 KB?                     | **Ya**                    | Cukup untuk log; mencegah HP menarik `syslog` 4 GB              |
 
 Kalau kesepuluh default ini kamu setujui, yang saya kerjakan berikutnya adalah **P1**: `vps-hosts`,
 `vps_series`, kolom ambang, jadwal prune, lalu `:core:domain:vps` + tesnya — belum menyentuh UI,

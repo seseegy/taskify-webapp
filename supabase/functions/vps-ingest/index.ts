@@ -31,6 +31,11 @@ const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
 
 const MAX_BACKDATE_S = 24 * 60 * 60;
 const MAX_FUTURE_S = 5 * 60;
+// Payload sehat ±250 byte; 8 KB sudah pasti bug agent atau penyalahgunaan token.
+const MAX_BODY_BYTES = 8 * 1024;
+// Satu permintaan per 5 detik. Di atas ½ interval tapi di bawah ini = timer ganda yang wajar
+// (200 too_soon); di bawah 5 detik = pengulangan bertubi, bukan jadwal.
+const MIN_GAP_S = 5;
 
 interface DiskEntry {
   mount?: string;
@@ -80,9 +85,15 @@ Deno.serve(async (req) => {
   // Token salah dan host terhapus dijawab sama: agent tidak perlu tahu bedanya.
   if (!host || host.deleted_at) return json({ error: 'unknown_token' }, 401);
 
+  // Batas ukuran diukur dari byte yang benar-benar diterima, bukan hanya header:
+  // klien bisa mengirim chunked tanpa content-length.
+  const raw = await req.text();
+  if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) {
+    return json({ error: 'body_too_large' }, 413);
+  }
   let body: Record<string, unknown>;
   try {
-    body = await req.json();
+    body = JSON.parse(raw) as Record<string, unknown>;
   } catch {
     return json({ error: 'invalid_json' }, 400);
   }
@@ -93,15 +104,24 @@ Deno.serve(async (req) => {
   // Ingest ganda: timer terpasang dua kali, atau retry setelah timeout yang
   // sebenarnya sudah sampai. Bukan kesalahan.
   const lastSeen = host.last_seen_at ? Math.floor(Date.parse(host.last_seen_at) / 1000) : 0;
+  if (lastSeen && ts - lastSeen < MIN_GAP_S) {
+    // Bukan jadwal, tapi pengulangan bertubi (loop agent, skrip dobel). 429 supaya
+    // terlihat di log agent, bukan hilang sebagai "sukses".
+    return json({ error: 'too_many_requests' }, 429);
+  }
   if (lastSeen && ts - lastSeen < Math.max(10, Math.floor(host.interval_s / 2))) {
     return json({ ok: true, skipped: 'too_soon' });
   }
 
   const disks: DiskEntry[] = Array.isArray(body.disk) ? body.disk : [];
   const worst = disks
-    .map((d) => ({ mount: d.mount ?? null, total: int(d.total, 0, 2 ** 53), used: int(d.used, 0, 2 ** 53) }))
+    .map((d) => ({
+      mount: d.mount ?? null,
+      total: int(d.total, 0, 2 ** 53),
+      used: int(d.used, 0, 2 ** 53),
+    }))
     .filter((d) => d.total && d.used !== null && d.total > 0)
-    .sort((a, b) => (b.used! / b.total!) - (a.used! / a.total!))[0];
+    .sort((a, b) => b.used! / b.total! - a.used! / a.total!)[0];
 
   const sample = {
     host_id: host.id,

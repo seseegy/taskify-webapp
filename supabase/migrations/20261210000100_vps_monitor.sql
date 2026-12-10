@@ -33,6 +33,15 @@ create table public.vps_hosts (
   -- dan hash cepat membuat setiap ingest tidak menambah beban CPU server.
   token_hash    text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
   interval_s    integer not null default 60 check (interval_s between 30 and 3600),
+
+  -- Ambang peringatan disimpan di server, bukan di perangkat: dua perangkat tidak
+  -- boleh memberi notifikasi berbeda untuk host yang sama, dan webapp nanti membaca
+  -- angka yang sama. 50-100 % untuk CPU/memori/disk; offline 2 menit - 1 hari.
+  alert_cpu_pct   smallint not null default 90 check (alert_cpu_pct between 50 and 100),
+  alert_mem_pct   smallint not null default 90 check (alert_mem_pct between 50 and 100),
+  alert_disk_pct  smallint not null default 90 check (alert_disk_pct between 50 and 100),
+  alert_offline_s integer  not null default 300 check (alert_offline_s between 120 and 86400),
+
   last_seen_at  timestamptz,
   -- Payload mentah terakhir: rincian yang tidak masuk deret waktu (per-mount,
   -- suhu, versi kernel) dibaca dari sini, bukan dari tabel sampel.
@@ -88,6 +97,12 @@ revoke all on public.vps_hosts from anon;
 grant select on public.vps_hosts to authenticated;
 create policy "owner_select" on public.vps_hosts for select to authenticated
   using ((select auth.uid()) = user_id);
+-- Akun ber-MFA wajib aal2 untuk tabel ini juga. Aturan yang sama dengan migrasi
+-- 20261017000100_mfa_enforce.sql, hanya saja tabel ini dibuat setelahnya sehingga
+-- tidak ikut loop di sana. `service_role` melewati RLS, jadi agent tetap bisa menulis.
+create policy "mfa_aal2" on public.vps_hosts as restrictive for all to authenticated
+  using ((select public.mfa_satisfied()))
+  with check ((select public.mfa_satisfied()));
 
 alter table public.vps_samples enable row level security;
 alter table public.vps_samples force row level security;
@@ -99,6 +114,9 @@ create policy "owner_select" on public.vps_samples for select to authenticated
     select 1 from public.vps_hosts h
      where h.id = vps_samples.host_id and h.user_id = (select auth.uid())
   ));
+create policy "mfa_aal2" on public.vps_samples as restrictive for all to authenticated
+  using ((select public.mfa_satisfied()))
+  with check ((select public.mfa_satisfied()));
 
 alter table public.vps_ssh_keys enable row level security;
 alter table public.vps_ssh_keys force row level security;
@@ -109,6 +127,9 @@ create policy "owner_select" on public.vps_ssh_keys for select to authenticated
     select 1 from public.vps_hosts h
      where h.id = vps_ssh_keys.host_id and h.user_id = (select auth.uid())
   ));
+create policy "mfa_aal2" on public.vps_ssh_keys as restrictive for all to authenticated
+  using ((select public.mfa_satisfied()))
+  with check ((select public.mfa_satisfied()));
 
 -- -----------------------------------------------------------------------------
 -- Retensi. Dipanggil pembersih terjadwal (cron harian), bukan trigger:
@@ -130,3 +151,65 @@ begin
 end;
 $$;
 revoke all on function public.vps_prune(integer) from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- Deret waktu untuk grafik: downsampling di server.
+-- -----------------------------------------------------------------------------
+-- 7 hari x 60 detik = 10.080 baris. Mengirim semuanya ke HP untuk digambar sebagai
+-- 84-240 titik adalah pemborosan kuota dan CPU perangkat, jadi yang dikirim hanya
+-- rata-rata per ember. `date_bin` (PG 14+) memotong waktu relatif ke `p_from`,
+-- sehingga ember pertama selalu mulai tepat di awal jendela yang diminta.
+--
+-- security invoker: RLS `vps_samples` tetap berlaku, jadi fungsi ini tidak perlu
+-- (dan tidak boleh) mengulang pemeriksaan pemilik. Klien hanya bisa membaca
+-- host-nya sendiri lewat policy yang sudah ada.
+create or replace function public.vps_series(
+  p_host uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_buckets integer default 96
+)
+returns table (
+  bucket      timestamptz,
+  cpu_pct     real,
+  mem_used    bigint,
+  mem_total   bigint,
+  disk_used   bigint,
+  disk_total  bigint,
+  net_rx_bps  bigint,
+  net_tx_bps  bigint,
+  n           integer
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  with b as (
+    select least(greatest(coalesce(p_buckets, 96), 12), 240) as buckets,
+           greatest(p_to - p_from, interval '1 minute') as span
+  ), s as (
+    select make_interval(secs => greatest(60, extract(epoch from span) / buckets)) as step
+      from b
+  )
+  select date_bin(s.step, x.ts, p_from) as bucket,
+         avg(x.cpu_pct)::real,
+         avg(x.mem_used)::bigint,
+         max(x.mem_total)::bigint,
+         avg(x.disk_used)::bigint,
+         max(x.disk_total)::bigint,
+         avg(x.net_rx_bps)::bigint,
+         avg(x.net_tx_bps)::bigint,
+         count(*)::integer
+    from public.vps_samples x, s
+   where x.host_id = p_host
+     and x.ts >= p_from
+     and x.ts < p_to
+   group by 1
+   order by 1;
+$$;
+
+revoke all on function public.vps_series(uuid, timestamptz, timestamptz, integer)
+  from public, anon;
+grant execute on function public.vps_series(uuid, timestamptz, timestamptz, integer)
+  to authenticated;

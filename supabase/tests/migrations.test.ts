@@ -301,11 +301,16 @@ describe('lampiran · pembersihan memakai waktu server (received_at)', () => {
 // Keselarasan: aturan "ubah di tiga tempat" (migrasi, sync-config, schema.ts) + publication + ekspor
 // -----------------------------------------------------------------------------------------
 describe('keselarasan skema Postgres ↔ klien ↔ sync ↔ ekspor', () => {
+  // Tabel yang sengaja TIDAK ikut PowerSync: hanya server yang menulis, klien membaca
+  // lewat Postgrest/RPC. VPS termasuk di sini (lihat docs/RANCANGAN-VPS.md bagian 3.3).
   const SERVER_ONLY = [
     'push_subscriptions',
     'task_reminder_log',
     'public_snippets',
     'snippet_revisions',
+    'vps_hosts',
+    'vps_samples',
+    'vps_ssh_keys',
   ];
 
   const pgTables = async () => {
@@ -2113,5 +2118,141 @@ describe('Vault gist · snippet multi-berkas & visibilitas', () => {
       );
       expect(ok, fn).toBe(false);
     }
+  });
+});
+
+describe('VPS · host, sampel, RLS, dan vps_series', () => {
+  let owner: string;
+  let stranger: string;
+  let hostId: string;
+
+  async function asRole<T>(uid: string, fn: () => Promise<T>): Promise<T> {
+    await pg.exec('SET ROLE authenticated');
+    await pg.query(`SELECT set_config('app.uid', $1, false)`, [uid]);
+    try {
+      return await fn();
+    } finally {
+      await pg.exec('RESET ROLE');
+      await pg.query(`SELECT set_config('app.uid', '', false)`);
+    }
+  }
+
+  beforeAll(async () => {
+    // Migrasi setelah `RETRY_MIGRATION` diterapkan oleh blok 'jalur upgrade'. Kalau file ini
+    // dijalankan dengan filter (-t), blok itu dilewati — jadi terapkan sendiri bila perlu,
+    // supaya blok ini tidak bergantung pada urutan/side effect tes lain.
+    const [{ exists }] = await rows<{ exists: boolean }>(
+      `SELECT to_regclass('public.vps_hosts') IS NOT NULL AS exists`,
+    );
+    if (!exists) {
+      for (const f of LATER_MIGRATIONS) await pg.exec(readFileSync(DIR + f, 'utf8'));
+    }
+    owner = (await rows<{ id: string }>(`INSERT INTO auth.users DEFAULT VALUES RETURNING id`))[0]!
+      .id;
+    stranger = (
+      await rows<{ id: string }>(`INSERT INTO auth.users DEFAULT VALUES RETURNING id`)
+    )[0]!.id;
+    const [h] = await rows<{ id: string }>(
+      `INSERT INTO public.vps_hosts (user_id, name, token_hash)
+       VALUES ($1, 'VPS uji', repeat('a', 64)) RETURNING id`,
+      [owner],
+    );
+    hostId = h!.id;
+  });
+
+  it('ambang default 90/90/90/300 dan CHECK menolak nilai di luar rentang', async () => {
+    const [row] = await rows(
+      `SELECT alert_cpu_pct, alert_mem_pct, alert_disk_pct, alert_offline_s
+         FROM public.vps_hosts WHERE id = $1`,
+      [hostId],
+    );
+    expect(row).toEqual({
+      alert_cpu_pct: 90,
+      alert_mem_pct: 90,
+      alert_disk_pct: 90,
+      alert_offline_s: 300,
+    });
+    await expect(
+      pg.query(`UPDATE public.vps_hosts SET alert_cpu_pct = 49 WHERE id = $1`, [hostId]),
+    ).rejects.toThrow(/check/i);
+    await expect(
+      pg.query(`UPDATE public.vps_hosts SET alert_offline_s = 60 WHERE id = $1`, [hostId]),
+    ).rejects.toThrow(/check/i);
+    await expect(
+      pg.query(`UPDATE public.vps_hosts SET interval_s = 10 WHERE id = $1`, [hostId]),
+    ).rejects.toThrow(/check/i);
+  });
+
+  it('klien hanya membaca host miliknya; menulis langsung ditolak', async () => {
+    expect(await asRole(owner, () => rows(`SELECT id FROM public.vps_hosts`))).toHaveLength(1);
+    expect(await asRole(stranger, () => rows(`SELECT id FROM public.vps_hosts`))).toEqual([]);
+    await expect(
+      asRole(owner, () =>
+        pg.query(
+          `INSERT INTO public.vps_hosts (name, token_hash) VALUES ('baru', repeat('b', 64))`,
+        ),
+      ),
+    ).rejects.toThrow(/permission denied/i);
+  });
+
+  it('vps_series memotong jendela jadi ember rata dan menghormati RLS', async () => {
+    const from = '2026-12-01T00:00:00Z';
+    // 24 sampel tiap menit, cpu_pct = 0..23. Dengan 12 ember (step 120 detik) tiap ember
+    // berisi tepat dua sampel: rata-rata 2k + 0,5. Angka bulat supaya mudah dibaca.
+    for (let i = 0; i < 24; i++) {
+      await pg.query(
+        `INSERT INTO public.vps_samples
+           (host_id, ts, cpu_pct, mem_used, mem_total, disk_used, disk_total, net_rx_bps, net_tx_bps)
+         VALUES ($1, $2::timestamptz + ($3 || ' minutes')::interval, $4, 100, 200, 10, 20, 1000, 500)`,
+        [hostId, from, String(i), i],
+      );
+    }
+    const series = (uid: string, buckets: number) =>
+      asRole(uid, () =>
+        rows<{ cpu_pct: number; n: number }>(
+          `SELECT cpu_pct, n FROM public.vps_series($1, $2::timestamptz, $3::timestamptz, $4)`,
+          [hostId, from, '2026-12-01T00:24:00Z', buckets],
+        ),
+      );
+
+    const mine = await series(owner, 12);
+    expect(mine.map((r) => r.n)).toEqual(Array(12).fill(2));
+    expect(mine.map((r) => Math.round(r.cpu_pct * 100) / 100)).toEqual(
+      Array.from({ length: 12 }, (_, k) => 2 * k + 0.5),
+    );
+    // Ambang bawah: permintaan 1 ember tetap dipotong jadi 12 (lihat `least(greatest(...))`).
+    expect(await series(owner, 1)).toHaveLength(12);
+    expect(await series(stranger, 12)).toEqual([]);
+  });
+
+  it('vps_prune menghapus sampel > 7 hari; hanya service_role yang boleh memanggil', async () => {
+    await pg.query(`DELETE FROM public.vps_samples WHERE host_id = $1`, [hostId]);
+    await pg.query(
+      `INSERT INTO public.vps_samples (host_id, ts) VALUES ($1, now() - interval '10 days')`,
+      [hostId],
+    );
+    const old = async () =>
+      (
+        await rows<{ n: number }>(
+          `SELECT count(*)::int AS n FROM public.vps_samples WHERE ts < now() - interval '7 days'`,
+        )
+      )[0]!.n;
+    expect(await old()).toBe(1);
+
+    const [removed] = await rows<{ vps_prune: number | bigint }>(`SELECT public.vps_prune(7)`);
+    expect(Number(removed!.vps_prune)).toBe(1);
+    expect(await old()).toBe(0);
+
+    const can = async (role: string, fn: string) =>
+      (
+        await rows<{ ok: boolean }>(`SELECT has_function_privilege($1, $2, 'EXECUTE') AS ok`, [
+          role,
+          fn,
+        ])
+      )[0]!.ok;
+    const seriesFn = 'public.vps_series(uuid, timestamptz, timestamptz, integer)';
+    expect(await can('authenticated', seriesFn)).toBe(true);
+    expect(await can('anon', seriesFn)).toBe(false);
+    expect(await can('authenticated', 'public.vps_prune(integer)')).toBe(false);
   });
 });
