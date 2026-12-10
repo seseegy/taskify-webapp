@@ -13,6 +13,9 @@ Modul ini menyentuh dua repo:
 **Status:** P0 (skema + agent) **sudah ditulis dan diuji** di worktree `feat/vps-monitor`
 (commit `c4a3ccf`, belum dipush). Sisanya masih rancangan — dokumen ini yang jadi acuan.
 
+Mock UI (8 tangkapan layar, data palsu) ada di branch `feat/vps-ui-mock` repo APK
+(commit `b70584d`) — dipakai meninjau desain sebelum backend disambungkan.
+
 > Dokumen ini sengaja memuat keputusan **beserta alasannya**. Kalau alasannya tidak kamu
 > setujui, bagian lain ikut berubah; itu lebih murah daripada menemukannya di tengah kode.
 
@@ -29,11 +32,12 @@ Modul ini menyentuh dua repo:
 - [7. Tata letak & responsif](#7-tata-letak--responsif)
 - [8. Animasi](#8-animasi)
 - [9. Terminal](#9-terminal)
-- [10. Notifikasi & alarm](#10-notifikasi--alarm)
-- [11. Rencana kerja](#11-rencana-kerja)
-- [12. Pengujian](#12-pengujian)
-- [13. Risiko](#13-risiko)
-- [14. Yang perlu kamu putuskan](#14-yang-perlu-kamu-putuskan)
+- [10. Berkas (SFTP)](#10-berkas-sftp)
+- [11. Notifikasi & alarm](#11-notifikasi--alarm)
+- [12. Rencana kerja](#12-rencana-kerja)
+- [13. Pengujian](#13-pengujian)
+- [14. Risiko](#14-risiko)
+- [15. Yang perlu kamu putuskan](#15-yang-perlu-kamu-putuskan)
 
 ---
 
@@ -54,6 +58,8 @@ Modul ini menyentuh dua repo:
 | 11 | **Foreground service tipe `specialUse`** | `dataSync` kena batas 6 jam/24 jam di Android 15+; sesi SSH bukan sinkronisasi data |
 | 12 | **Sesi bertahan pakai `tmux`** (opsional, default aktif) | Reconnect memulihkan proses yang sedang berjalan, bukan shell baru |
 | 13 | **Alarm dievaluasi di klien, bukan di server** | Tidak ada jalur push dari server ke APK di v1; notifikasi muncul saat worker (±15 menit) |
+| 14 | **Berkas lewat SFTP di kanal SSH yang sama**, bukan lewat Supabase | Nol backend baru; batas body Edge Function 8 KB; berkas tidak boleh singgah di server kita |
+| 15 | **Berkas masuk v1.5, bukan v1** | v1 harus terpakai dulu; SFTP menambah kemampuan *menulis* ke VPS yang butuh pagar sendiri |
 
 ---
 
@@ -71,23 +77,41 @@ Modul ini menyentuh dua repo:
 - Notifikasi ambang: CPU/memori/disk > 90 %, offline > 3× interval.
 - Mode offline: data terakhir + umur data, bukan layar error.
 
-### 2.2 v2 (setelah v1 terpakai)
+### 2.2 v1.5 — berkas & kontrol ringan
 
-- Perintah cepat kontekstual lebih banyak (`journalctl`, `docker stats`).
+Dikerjakan **setelah** v1 benar-benar dipakai di HP, bukan sebelumnya. Semuanya memakai kanal SSH
+yang sudah ada, jadi tidak ada backend baru dan tidak ada tabel baru.
+
+- **Berkas (SFTP)**: telusuri, unduh, unggah, ganti nama, hapus, izin, pratinjau teks/gambar —
+  rinciannya di bagian 10.
+- **systemd services**: daftar unit, status, `start`/`stop`/`restart`, 200 baris log terakhir.
+  Membaca `systemctl` lewat shell yang sama, bukan API baru.
+- **Proses**: snapshot `ps` diurutkan CPU/RAM, ketuk untuk detail. Bukan monitor realtime.
+- **Snippet**: perintah tersimpan per host, dengan konfirmasi untuk yang mengandung
+  `rm|dd|mkfs|shutdown`.
+
+Alasan memisahkan v1.5 dari v1: v1 harus selesai dan terpakai dulu. Menambah empat layar sebelum
+satu pun berjalan di HP adalah cara paling pasti membuat modul ini tidak pernah selesai.
+
+### 2.3 v2 (setelah v1.5 terpakai)
+
+- Riwayat perintah per host (bukan hanya snippet tersimpan).
 - Beberapa sesi/tab terminal.
 - Riwayat alert lintas perangkat (`vps_alerts` + Web Push, paritas webapp).
 - Grafik 30 hari (butuh agregasi harian, bukan sampel 60 detik).
 - Halaman Server di **webapp** (tabel yang sama, tanpa backend baru).
+- Arsip & pratinjau media di layar Berkas (bagian 10.6).
 
-### 2.3 Tidak dikerjakan
+### 2.4 Tidak dikerjakan
 
-- SFTP/unggah berkas, port forwarding, X11.
+- Port forwarding, X11.
 - Manajemen Docker/container, reboot/shutdown dari UI (bisa, tapi berbahaya dan butuh
   konfirmasi khusus — bukan v1).
 - Monitor realtime 1 detik. Interval minimum 30 detik, dan itu pun boros.
 - Multi-user berbagi host. Satu host milik satu akun.
+- Editor kode / root explorer di layar Berkas (lihat batas jujur di bagian 10.6).
 
-### 2.4 Prinsip yang tidak dilanggar
+### 2.5 Prinsip yang tidak dilanggar
 
 1. **Tidak ada rahasia VPS yang tersinkron.** Token ingest hanya hash di server; kunci privat
    SSH hanya di perangkat, terenkripsi Keystore.
@@ -95,6 +119,8 @@ Modul ini menyentuh dua repo:
 3. **Angka yang tidak terbaca tidak ditampilkan sebagai nol.** Kosong = kosong, dengan alasan.
 4. **Offline bukan error.** Tampilkan data terakhir + umurnya.
 5. **Tidak ada `usesCleartextTraffic="true"`.** Semua jalur memakai HTTPS/TLS.
+6. **Tindakan destruktif menampilkan sasaran lengkap.** Hapus berkas menyebut path penuh, `stop`
+   service menyebut nama unit — bukan nama pendek yang ambigu.
 
 ---
 
@@ -410,7 +436,7 @@ ke tabel SQLite — dan itu keputusan terpisah.
 `VpsSyncWorker` (periodik, 15 menit, `NetworkType.CONNECTED`, backoff eksponensial):
 
 1. `hosts()` + `latest()` untuk setiap host → tulis cache.
-2. Evaluasi `VpsAlerts` → notifikasi (bagian 10).
+2. Evaluasi `VpsAlerts` → notifikasi (bagian 11).
 3. `VpsWidget.refresh()`.
 
 15 menit adalah **minimum** WorkManager, dan Doze bisa menundanya lebih lama. Karena itu UI
@@ -424,6 +450,7 @@ val vpsFeatureModule = module {
     viewModel { params -> VpsDetailViewModel(params.get(), get()) }
     viewModel { VpsAddViewModel(get()) }
     viewModel { params -> TerminalViewModel(params.get(), get(), get()) }
+    viewModel { params -> ServerFilesViewModel(params.get(), get(), get()) }   // v1.5
 }
 ```
 
@@ -434,10 +461,11 @@ Rute baru (`Routes.kt`, type-safe):
 @Serializable data class ServerHostRoute(val hostId: String, val range: String? = null)
 @Serializable data class ServerAddRoute(val hostId: String? = null)   // hostId != null = ubah
 @Serializable data class TerminalRoute(val hostId: String)
+@Serializable data class ServerFilesRoute(val hostId: String, val path: String? = null)   // v1.5
 ```
 
-Deep link: `taskify://server/{id}` dan `taskify://server/{id}/terminal` (dipakai widget dan
-notifikasi). `TaskifyModule.route()` menambah `TaskifyModule.Server -> ServerRoute`.
+Deep link: `taskify://server/{id}`, `taskify://server/{id}/terminal`, dan
+`taskify://server/{id}/files` (dipakai widget dan notifikasi). `TaskifyModule.route()` menambah `TaskifyModule.Server -> ServerRoute`.
 
 ---
 
@@ -448,6 +476,7 @@ notifikasi). `TaskifyModule.route()` menambah `TaskifyModule.Server -> ServerRou
 ```
 Ruang ──► Server ──► Daftar host ──► Detail host ──► Terminal
                           │                │
+                          │                ├──► Berkas (SFTP)          [v1.5]
                           │                └──► Periksa di terminal (df -h / free -h)
                           └──► Tambah / Ubah host
 
@@ -475,6 +504,7 @@ sama dengan modul lain (`AppPreferences.pinnedModule`).
 | Detail Host | chip status, tombol terminal, 4 kartu metrik, grafik | ganti rentang, terminal, segarkan |
 | Tambah/Ubah Host | form + perintah pasang + status menunggu | salin perintah, simpan, rotasi token |
 | Terminal | viewport + baris tombol tambahan | ketik, salin/tempel, sambung ulang |
+| Berkas (SFTP) `v1.5` | breadcrumb, daftar berkas, baris status, antrean transfer | buka, unduh, unggah, hapus, pilih banyak |
 
 ### 5.3 Daftar Server
 
@@ -1006,9 +1036,117 @@ Dari kartu Disk, tombol "Periksa di terminal" membuka terminal host yang sama la
 
 ---
 
-## 10. Notifikasi & alarm
+## 10. Berkas (SFTP)
 
-### 10.1 Ambang
+### 10.1 Kanal yang sama, bukan backend baru
+
+Terminal dan berkas sama-sama berbicara SSH ke VPS. Karena itu:
+
+| Keputusan | Alasan |
+| --- | --- |
+| SFTP lewat `ChannelSftp` milik `mwiede/jsch` yang sudah dipakai | Nol dependensi baru; kunci, host-key pin, dan `Proxy`/jump host yang sama ikut terpakai |
+| Transfer **langsung HP → VPS** | Edge Function punya batas body 8 KB; menaruh berkas user di Postgres/Storage salah secara biaya dan privasi |
+| Tidak ada tabel baru di Supabase | Daftar berkas tidak disinkronkan; yang sudah ada hanya `vps_hosts` |
+| Kanal terpisah dari terminal | SFTP bisa jalan sambil shell aktif; satu `SSHClient` boleh membuka dua kanal |
+
+Konsekuensi jujur: berkas hanya bisa diakses **saat HP tersambung ke VPS**. Tidak ada "folder yang
+selalu ada" seperti Google Drive, dan tidak ada isi berkas tersimpan di HP kecuali yang kamu unduh.
+
+### 10.2 Layar
+
+Rute `ServerFilesRoute(hostId, path: String? = null)`, masuk dari ⋮ di detail host.
+Deep link `taskify://server/{id}/files`.
+
+| Bagian | Isi |
+| --- | --- |
+| Bar atas | panah kembali, nama host, ⋮ (folder baru, tampilkan tersembunyi, segarkan) |
+| Breadcrumb | `/` › `var` › `log` — ketuk untuk melompat; path panjang bisa digeser |
+| Daftar | folder dulu, lalu berkas; ikon per tipe; nama (satu baris, elipsis tengah), ukuran, waktu ubah |
+| Baris status | `12 item · 3 dipilih · 4,2 GB` atau progres transfer aktif |
+| FAB | unggah lewat SAF `OpenDocument`, bukan penjelajah penyimpanan sendiri |
+
+Aksi per item (menu ⋮ di baris, atau long-press):
+
+| Aksi | Catatan |
+| --- | --- |
+| Buka | folder → masuk; berkas → pratinjau |
+| Pratinjau | gambar ≤ 8 MB; teks/log 200 KB pertama (mono, bisa cari); selain itu "Unduh untuk membuka" |
+| Unduh | SAF `CreateDocument`; nama dan folder tujuan dipilih pengguna |
+| Unggah | satu atau banyak berkas, ditulis ke path yang sedang dibuka |
+| Ganti nama / folder baru | `/` dan NUL ditolak; `..` dinormalkan |
+| Hapus | dialog menyebut path lengkap dan jumlah item; tidak ada undo |
+| Izin | oktet (`0644`), hanya bila user SSH punya hak |
+| Properti | path, ukuran, waktu, izin, pemilik, target symlink |
+
+Multi-select: unduh, hapus, atau salin path. Tidak ada "pindah" di v1.5 — ganti nama + salin dua
+langkah lebih jujur daripada operasi yang bisa berhenti di tengah.
+
+### 10.3 Transfer
+
+| Hal | Keputusan |
+| --- | --- |
+| Service | FGS tipe **`dataSync`** — ini memang sinkronisasi data, dan batas 6 jam/24 jam Android 15 tidak relevan untuk transfer |
+| Antrean | satu antrean, maksimal 2 transfer paralel; sisanya menunggu |
+| Progres | per berkas + total; notifikasi ringkas `2 dari 5 · 41 %`, bisa batal |
+| Resume | `get`/`put` dengan offset; koneksi putus → 3× backoff, lalu ditandai gagal dan bisa diulang |
+| Konflik | tujuan sudah ada → timpa / ganti nama / lewati, diingat untuk sisa antrean |
+| Streaming | langsung ke `contentResolver.openOutputStream`; berkas tidak pernah ditampung di memori |
+| Batas | tidak ada batas ukuran buatan; yang membatasi kuota VPS dan waktu |
+
+### 10.4 Kasus tepi yang wajib benar
+
+1. **Symlink** — ditandai, targetnya ditampilkan; hapus menghapus tautannya, bukan isinya.
+2. **Path traversal** — `..` dinormalkan sebelum dikirim; menolak path di luar `~` kecuali user
+   memang `root`.
+3. **Nama non-UTF8** — ditampilkan dengan pengganti (`�`) tapi tetap bisa diunduh/dihapus lewat
+   byte aslinya.
+4. **Berkas > 2 GB** — `Long` di semua tempat; tidak ada `Int` untuk ukuran.
+5. **`EACCES`/`EROFS`** — pesan manusiawi ("Izin ditolak: /etc bukan milik user ini"), bukan kode.
+6. **Direktori 50 ribu berkas** — halaman pertama 200 item + "muat lagi"; jangan menunggu semua.
+7. **VPS tanpa SFTP subsystem** — sebagian image mematikan `Subsystem sftp`; deteksi dan beri
+   pesan, jangan menampilkan folder kosong.
+8. **Beda jam server** — waktu ubah ditampilkan di WIB; beri penanda "server 3 j lebih lambat"
+   bila selisih > 2 menit.
+
+### 10.5 Pagar
+
+Menulis berkas ke VPS adalah kemampuan paling berbahaya di modul ini — lebih berbahaya daripada
+terminal, karena satu ketukan bisa menimpa `sshd_config` tanpa jejak yang terlihat.
+
+- **Tidak ada aksi destruktif tanpa path lengkap terlihat.** Dialog hapus menampilkan
+  `/var/log/nginx/access.log`, bukan `access.log`.
+- **Tidak ada "jalankan sebagai root".** Yang bisa dilakukan adalah yang diizinkan user SSH-nya.
+- **Tidak ada hapus rekursif di v1.5.** Folder harus dikosongkan dulu; ini menyelamatkan satu
+  kesalahan ketuk.
+- **Tidak ada daftar berkas di Supabase**, dan path tidak boleh masuk log (`Log.d` dilarang).
+- **`.ssh`, `authorized_keys`, `*.pem`** diberi penanda di pratinjau ("kunci privat — hati-hati
+  saat membagikan tangkapan layar").
+- **Host key tetap dipin.** SFTP tidak punya jalur sendiri untuk melewati verifikasi.
+
+### 10.6 Batas yang jujur
+
+Bukan editor kode, bukan manajer arsip, bukan root explorer. Tidak ada ekstrak/kompresi, pemutar
+media, mount, atau berbagi tautan — semuanya ada di ServerBox dan semuanya menambah permukaan uji.
+Yang ada: menelusuri, memindahkan berkas, dan mengintip isinya.
+
+### 10.7 Ukuran pekerjaan
+
+| Bagian | Perkiraan |
+| --- | --- |
+| `:core:ssh` + `ChannelSftp`: daftar, unduh, unggah, hapus, ganti nama, mkdir, chmod | 3–4 hari |
+| Layar + state + multi-select + breadcrumb + pratinjau | 3–4 hari |
+| FGS transfer + antrean + resume + notifikasi progres | 2–3 hari |
+| Kasus tepi 10.4 + tes + golden | 2 hari |
+| **Total** | **± 10–13 hari**, satu PR `feat/vps-files` |
+
+Ditunda ke v2: arsip (zip/tar), pratinjau media, edit teks di tempat, pencarian isi berkas,
+bookmark, dan transfer antar dua host.
+
+---
+
+## 11. Notifikasi & alarm
+
+### 11.1 Ambang
 
 | Alarm | Aturan | Contoh |
 | --- | --- | --- |
@@ -1025,7 +1163,7 @@ Anti-spam:
   hal yang bisa menunggu pagi).
 - Satu notifikasi per host per siklus worker; beberapa alarm digabung ("CPU dan disk tinggi").
 
-### 10.2 Saluran
+### 11.2 Saluran
 
 `CHANNEL_VPS = "vps_alerts"`, `IMPORTANCE_DEFAULT`, dibuat di `ContextNotifier` yang sudah ada.
 Notifikasi:
@@ -1039,7 +1177,7 @@ Selama 3 menit terakhir · ketuk untuk melihat
 `Bisukan 1 jam` menulis `mutedUntil` di cache lokal (tidak mengubah ambang server). Setelah 1 jam,
 alarm kembali aktif dengan sendirinya.
 
-### 10.3 Yang tidak dijanjikan
+### 11.3 Yang tidak dijanjikan
 
 Worker berjalan tiap ±15 menit dan bisa tertunda Doze. Notifikasi **bukan** pengganti alerting
 server (Uptime Kuma/Prometheus). Ini ditulis di layar detail ("diperiksa tiap ±15 menit") supaya
@@ -1047,7 +1185,7 @@ tidak ada harapan palsu.
 
 ---
 
-## 11. Rencana kerja
+## 12. Rencana kerja
 
 Urutan dipilih supaya bagian paling berisiko (terminal) terbukti lebih awal, dan supaya setiap
 fase menghasilkan sesuatu yang bisa dipakai.
@@ -1060,9 +1198,11 @@ fase menghasilkan sesuatu yang bisa dipakai.
 | **P3** | Terminal MVP: keygen, known hosts, sesi, xterm, FGS | bisa login ke VPS nyata, `htop` jalan, resize benar, putus/sambung ulang | apk |
 | **P4** | Detail + grafik + disk/jaringan + state offline | data nyata tampil, crosshair, dark mode, tanpa error saat jaringan mati | apk |
 | **P5** | WorkManager + widget + notifikasi ambang | widget ter-refresh tanpa membuka app; notifikasi muncul saat CPU dipaksa 100 % | apk |
-| **P6** | polish: a11y, golden screenshot, animasi, dokumentasi, CI | `:app:compileDebugKotlin` + CI hijau; TalkBack membaca semua angka | apk |
+| **P6** | Berkas (SFTP) `v1.5`: `ChannelSftp`, layar, antrean transfer, FGS `dataSync` | unduh 1 GB lalu matikan layar → progres benar; resume setelah jaringan putus; hapus menampilkan path penuh | apk |
+| **P7** | polish: a11y, golden screenshot, animasi, dokumentasi, CI | `:app:compileDebugKotlin` + CI hijau; TalkBack membaca semua angka | apk |
 
-Perkiraan kasar: ± 5.000 baris Kotlin + 900 baris SQL/TS, 6–7 PR. Bukan janji tanggal.
+Perkiraan kasar: ± 6.500 baris Kotlin (± 1.500 di antaranya layar Berkas) + 900 baris SQL/TS,
+8 PR. Bukan janji tanggal.
 
 Urutan PR:
 
@@ -1072,14 +1212,15 @@ Urutan PR:
 4. apk: `feat/vps-ui` (daftar/detail/grafik).
 5. apk: `feat/vps-automation` (worker/widget/notifikasi).
 6. apk: `feat/vps-polish`.
+7. apk: `feat/vps-files` (SFTP + layar berkas). Boleh menyusul setelah v1 dipakai beberapa minggu.
 
 Dokumen ini ikut di PR webapp pertama (`docs/RANCANGAN-VPS.md`), lalu ditautkan dari PR APK.
 
 ---
 
-## 12. Pengujian
+## 13. Pengujian
 
-### 12.1 Yang diuji lokal (murah)
+### 13.1 Yang diuji lokal (murah)
 
 | Lapisan | Alat | Isi |
 | --- | --- | --- |
@@ -1089,14 +1230,16 @@ Dokumen ini ikut di PR webapp pertama (`docs/RANCANGAN-VPS.md`), lalu ditautkan 
 | SQL | PGlite (`supabase/tests`) | DDL, RLS (pemilik lihat, orang lain 0, tulis ditolak), `vps_series` deterministik, `vps_prune` |
 | Agent | bash | `--print` dijalankan nyata (sudah); `install.sh` di container `debian:stable` bila memungkinkan |
 | UI | Compose + Robolectric | state matrix, golden terang/gelap |
+| `core:ssh` SFTP | JUnit + `ChannelSftp` palsu | normalisasi path, tolak `..`, offset resume, nama non-UTF8, tanpa path di log |
+| Berkas UI | Compose + Robolectric | kosong, memuat, galat izin, 50 ribu item, pilih banyak |
 
-### 12.2 Yang **tidak** dijalankan lokal
+### 13.2 Yang **tidak** dijalankan lokal
 
 `:app:test` penuh dan `./gradlew test` — mesin 3 GB/2 core menggantung (pengalaman sebelumnya).
 Lokal hanya `:core:domain:test` dan `:app:compileDebugKotlin` dengan
 `-Xmx1200..1400m`, lalu `./gradlew --stop`. Sisanya CI.
 
-### 12.3 Yang hanya bisa diuji di perangkat nyata
+### 13.3 Yang hanya bisa diuji di perangkat nyata
 
 - xterm.js + IME OEM (Samsung, Xiaomi, Gboard) — keyboard, emoji, copy/paste.
 - FGS bertahan saat layar mati dan aplikasi di latar 30 menit.
@@ -1105,8 +1248,10 @@ Lokal hanya `:core:domain:test` dan `:app:compileDebugKotlin` dengan
 - Widget setelah reboot.
 - Host key mismatch (ubah fingerprint di server).
 - Token rotasi: agent lama harus 401.
+- Berkas: unduh 1 GB, matikan layar 10 menit — progres benar, resume tidak mengulang dari nol.
+- Berkas: VPS dengan `Subsystem sftp` dimatikan → pesan jelas, bukan folder kosong.
 
-### 12.4 Daftar periksa manual (ringkas)
+### 13.4 Daftar periksa manual (ringkas)
 
 ```
 [ ] Tambah host → salin perintah → jalankan → "data pertama" muncul < 2 menit
@@ -1119,12 +1264,14 @@ Lokal hanya `:core:domain:test` dan `:app:compileDebugKotlin` dengan
 [ ] Widget: ubah CPU → worker → widget berubah tanpa buka app
 [ ] Notifikasi: `stress --cpu 4` → alarm CPU
 [ ] PIN aktif → widget menyembunyikan nama host
+[ ] Berkas: buka `/var/log`, unduh `syslog`, unggah ke `~`, hapus (path lengkap tampil dulu)
+[ ] Berkas: cabut jaringan di tengah unduhan → lanjutkan tanpa mulai dari nol
 [ ] Font 200 % & TalkBack
 ```
 
 ---
 
-## 13. Risiko
+## 14. Risiko
 
 | Risiko | Kemungkinan | Dampak | Mitigasi |
 | --- | --- | --- | --- |
@@ -1136,11 +1283,14 @@ Lokal hanya `:core:domain:test` dan `:app:compileDebugKotlin` dengan
 | Sesi mati saat layar mati di OEM agresif | Sedang | Sedang | FGS + notifikasi; wake lock menyusul bila terbukti perlu |
 | Grafik "terlihat kosong" padahal data ada | Rendah | Sedang | uji bucketing dengan data tidak rata; `n` per bucket bisa ditampilkan di tooltip |
 | Data 7 hari membengkak | Rendah | Rendah | `vps_prune` harian; batas 10 host; 60 detik minimum |
+| Klien menimpa berkas sistem VPS | Sedang | Tinggi | path lengkap di dialog; tanpa hapus rekursif; tanpa root otomatis; host key tetap dipin |
+| Transfer putus di tengah berkas besar | Tinggi | Sedang | resume offset + 3× backoff; ditandai gagal dan bisa diulang manual |
+| Nama berkas non-UTF8 bikin galat | Sedang | Rendah | byte asli disimpan, tampilan pakai pengganti; uji di `core:ssh` |
 | AGPL ServerBox tanpa sengaja tersalin | Rendah | Tinggi | hanya pola; tidak ada file/comments dari repo itu; reviewer wajib cek |
 
 ---
 
-## 14. Yang perlu kamu putuskan
+## 15. Yang perlu kamu putuskan
 
 Saya sudah memilih default untuk semuanya; bagian ini supaya kamu bisa membantah **sebelum**
 kodenya ditulis.
@@ -1153,7 +1303,11 @@ kodenya ditulis.
 | 4 | Token lewat prompt installer, bukan di perintah? | **Ya** | Tidak tertinggal di `~/.bash_history` |
 | 5 | FGS `specialUse` (bukan `dataSync`)? | **Ya** | Tidak kena batas 6 jam Android 15 |
 | 6 | Notifikasi hanya saat worker jalan (±15 menit)? | **Ya, v1** | Tanpa FCM tidak ada jalur push; jangan menjanjikan realtime |
+| 7 | Berkas (SFTP) masuk v1.5, bukan v1? | **Ya** | v1 harus terpakai dulu; SFTP menambah kemampuan menulis ke VPS |
+| 8 | Transfer pakai FGS `dataSync` (bukan `specialUse`)? | **Ya** | Ini memang sinkronisasi data; jenis FGS harus sesuai peruntukan |
+| 9 | Hapus rekursif ada di v1.5? | **Tidak** | Satu ketukan salah bisa menghapus direktori sistem |
+| 10 | Pratinjau teks dibatasi 200 KB? | **Ya** | Cukup untuk log; mencegah HP menarik `syslog` 4 GB |
 
-Kalau keenam default ini kamu setujui, yang saya kerjakan berikutnya adalah **P1**: `vps-hosts`,
+Kalau kesepuluh default ini kamu setujui, yang saya kerjakan berikutnya adalah **P1**: `vps-hosts`,
 `vps_series`, kolom ambang, jadwal prune, lalu `:core:domain:vps` + tesnya — belum menyentuh UI,
 supaya kontraknya terkunci dulu.
