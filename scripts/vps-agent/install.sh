@@ -4,7 +4,10 @@
 # =============================================================================
 # Dijalankan sekali, sebagai root:
 #
-#   sudo ./install.sh --url <ingest-url> --token <token> [--pubkey <ssh-ed25519 …>]
+#   sudo ./install.sh --url <ingest-url> [--token <token>] [--pubkey <ssh-ed25519 …>]
+#
+# Tanpa --token, token ditanyakan lewat prompt tersembunyi supaya tidak tertinggal
+# di ~/.bash_history.
 #
 # Yang dilakukan:
 #   1. menaruh taskify-vps di /usr/local/bin
@@ -33,7 +36,16 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" = 0 ] || { echo "jalankan sebagai root (sudo)" >&2; exit 1; }
-[ -n "$URL" ] && [ -n "$TOKEN" ] || { echo "--url dan --token wajib" >&2; exit 2; }
+[ -n "$URL" ] || { echo "--url wajib" >&2; exit 2; }
+if [ -z "$TOKEN" ]; then
+  # Baca dari terminal, bukan stdin: installer bisa dijalankan lewat pipe.
+  [ -r /dev/tty ] || { echo "tidak ada terminal; berikan --token" >&2; exit 2; }
+  printf 'Tempel token dari aplikasi Taskify: ' >/dev/tty
+  IFS= read -rs TOKEN </dev/tty
+  printf '\n' >/dev/tty
+  TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
+fi
+[ -n "$TOKEN" ] || { echo "token kosong" >&2; exit 2; }
 # Pengguna yang kuncinya didaftarkan: default pemilik sudo, bukan root.
 TARGET_USER="${TARGET_USER:-${SUDO_USER:-root}}"
 id "$TARGET_USER" >/dev/null 2>&1 || { echo "pengguna $TARGET_USER tidak ada" >&2; exit 1; }

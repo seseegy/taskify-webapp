@@ -61,6 +61,8 @@ class HttpError extends Error {
   }
 }
 
+const INGEST_URL = `${env('SUPABASE_URL').replace(/\/+$/, '')}/functions/v1/vps-ingest`;
+
 const COLUMNS =
   'id,name,interval_s,alert_cpu_pct,alert_mem_pct,alert_disk_pct,alert_offline_s,' +
   'last_seen_at,ssh_host,ssh_port,ssh_user,ssh_host_key,created_at,deleted_at';
@@ -176,7 +178,7 @@ async function create(userId: string, body: Record<string, unknown>) {
   return {
     host: toHost(data as HostRow),
     token,
-    installCommand: buildInstallCommand(env('PUBLIC_AGENT_BASE_URL') || null, pubkey),
+    installCommand: buildInstallCommand(env('PUBLIC_AGENT_BASE_URL') || null, INGEST_URL, pubkey),
   };
 }
 
@@ -189,7 +191,10 @@ async function rotate(userId: string, body: Record<string, unknown>) {
     .eq('id', host.id)
     .eq('user_id', userId);
   if (error) throw new HttpError(500, 'Gagal merotasi token.');
-  return { token, installCommand: buildInstallCommand(env('PUBLIC_AGENT_BASE_URL') || null) };
+  return {
+    token,
+    installCommand: buildInstallCommand(env('PUBLIC_AGENT_BASE_URL') || null, INGEST_URL),
+  };
 }
 
 async function update(userId: string, body: Record<string, unknown>) {

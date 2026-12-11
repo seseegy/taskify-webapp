@@ -196,13 +196,20 @@ export function parseHostInput(body: Record<string, unknown>, partial: boolean):
  * `baseUrl = null` berarti secret `PUBLIC_AGENT_BASE_URL` belum diset: kembalikan
  * `null` supaya aplikasi menampilkan instruksi manual — URL tidak boleh dikarang.
  */
-export function buildInstallCommand(baseUrl: string | null, pubkey?: string | null): string | null {
+export function buildInstallCommand(
+  baseUrl: string | null,
+  ingestUrl: string,
+  pubkey?: string | null,
+): string | null {
   const base = baseUrl?.trim().replace(/\/+$/, '');
   if (!base) return null;
+  // Skrip diunduh dari `base`, tetapi sampel dikirim ke Edge Function `vps-ingest` —
+  // dua host yang berbeda. Menurunkan URL ingest dari `base` membuat agent
+  // mengirim ke CDN/raw GitHub dan tidak pernah sampai.
   const lines = [
-    `curl -fsSLO ${base}/v1/taskify-vps.sh`,
-    `curl -fsSLO ${base}/v1/install.sh`,
-    `sudo bash install.sh --url ${base}/vps-ingest`,
+    `curl -fsSLO ${base}/taskify-vps.sh`,
+    `curl -fsSLO ${base}/install.sh`,
+    `sudo bash install.sh --url ${ingestUrl}`,
   ];
   // Kunci publik boleh lebih dari satu (satu per perangkat) dan tidak dirahasiakan.
   if (pubkey) lines[2] += ` --pubkey '${pubkey}'`;

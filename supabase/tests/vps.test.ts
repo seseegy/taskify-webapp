@@ -145,24 +145,31 @@ describe('detail SSH', () => {
 
 describe('perintah pasang', () => {
   it('null bila PUBLIC_AGENT_BASE_URL belum diset — URL tidak dikarang', () => {
-    expect(buildInstallCommand(null)).toBeNull();
-    expect(buildInstallCommand('  ')).toBeNull();
+    expect(buildInstallCommand(null, 'https://p.supabase.co/functions/v1/vps-ingest')).toBeNull();
+    expect(buildInstallCommand('  ', 'https://p.supabase.co/functions/v1/vps-ingest')).toBeNull();
   });
 
   it('tiga baris, tanpa token, garis miring di ujung dibuang', () => {
-    const cmd = buildInstallCommand('https://cdn.example.com/agent/')!;
+    const cmd = buildInstallCommand(
+      'https://cdn.example.com/agent/',
+      'https://p.supabase.co/functions/v1/vps-ingest',
+    )!;
     expect(cmd.split('\n')).toEqual([
-      'curl -fsSLO https://cdn.example.com/agent/v1/taskify-vps.sh',
-      'curl -fsSLO https://cdn.example.com/agent/v1/install.sh',
-      'sudo bash install.sh --url https://cdn.example.com/agent/vps-ingest',
+      'curl -fsSLO https://cdn.example.com/agent/taskify-vps.sh',
+      'curl -fsSLO https://cdn.example.com/agent/install.sh',
+      'sudo bash install.sh --url https://p.supabase.co/functions/v1/vps-ingest',
     ]);
     expect(cmd).not.toMatch(/token/i);
   });
 
   it('kunci publik menempel di baris ketiga bila ada', () => {
-    const cmd = buildInstallCommand('https://x.test', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5')!;
+    const cmd = buildInstallCommand(
+      'https://x.test',
+      'https://i.test/vps-ingest',
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5',
+    )!;
     expect(cmd.split('\n')[2]).toBe(
-      "sudo bash install.sh --url https://x.test/vps-ingest --pubkey 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5'",
+      "sudo bash install.sh --url https://i.test/vps-ingest --pubkey 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5'",
     );
   });
 });
