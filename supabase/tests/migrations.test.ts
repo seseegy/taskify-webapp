@@ -998,14 +998,28 @@ describe('Catatan · notes', () => {
     ).rejects.toThrow(/check/i);
   });
 
-  it('lampiran belum mendukung catatan (entity_type attachments tidak diperluas)', async () => {
+  it('lampiran pada catatan diterima (editor Catatan Android menulis entity_type note)', async () => {
     const n = await asUser(alice, () => note());
+    const id = await uuid();
+    await asUser(alice, async () =>
+      pg.query(
+        `INSERT INTO public.attachments (id, entity_type, entity_id, storage_key, file_name, size_bytes, status)
+         VALUES ($1, 'note', $2, 'k/' || gen_random_uuid(), 'f.txt', 1, 'pending')`,
+        [id, n],
+      ),
+    );
+    expect(await rows(`SELECT entity_type FROM public.attachments WHERE id = $1`, [id])).toEqual([
+      { entity_type: 'note' },
+    ]);
+  });
+
+  it('lampiran dengan entity_type tak dikenal tetap ditolak', async () => {
     await expect(
       asUser(alice, async () =>
         pg.query(
           `INSERT INTO public.attachments (id, entity_type, entity_id, storage_key, file_name, size_bytes, status)
-           VALUES ($1, 'note', $2, 'k/' || gen_random_uuid(), 'f.txt', 1, 'pending')`,
-          [await uuid(), n],
+           VALUES ($1, 'bukan_tipe', $2, 'k/' || gen_random_uuid(), 'f.txt', 1, 'pending')`,
+          [await uuid(), await uuid()],
         ),
       ),
     ).rejects.toThrow(/check/i);
