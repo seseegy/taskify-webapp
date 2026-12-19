@@ -16,6 +16,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import * as webpush from 'jsr:@negrel/webpush@0.5.0';
 import { mfaRequirementMet } from '../_shared/mfa.ts';
+import { safeEqual } from '../_shared/tempfiles.ts';
 import { processReminders } from './process.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -74,7 +75,8 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
   try {
-    if (CRON_SECRET && req.headers.get('x-cron-secret') === CRON_SECRET) {
+    // Pembanding waktu-konstan (sama dengan tempfiles/snippets)
+    if (safeEqual(req.headers.get('x-cron-secret'), CRON_SECRET)) {
       return json(await runCron());
     }
 
@@ -92,7 +94,8 @@ Deno.serve(async (req) => {
     return json({ error: 'Unauthorized' }, 401);
   } catch (e) {
     console.error('[send-reminders]', e);
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    // Detail error internal hanya ke log, tidak dikirim ke klien.
+    return json({ error: 'Terjadi kesalahan di server' }, 500);
   }
 });
 

@@ -244,10 +244,11 @@ describe('lampiran · pembersihan memakai waktu server (received_at)', () => {
       [userId],
     );
     const [a] = await rows<{ id: string }>(
-      `INSERT INTO public.attachments
+      `WITH n AS (SELECT gen_random_uuid() AS id)
+       INSERT INTO public.attachments
          (id, user_id, entity_type, entity_id, storage_key, file_name, size_bytes, status, created_at, received_at)
-       VALUES (gen_random_uuid(), $1, 'task', $2, 'k/' || gen_random_uuid(), 'f.txt', 10, $3,
-               now() - ($4 || ' days')::interval, now() - ($5 || ' days')::interval)
+       SELECT n.id, $1::uuid, 'task', $2::uuid, $1::text || '/' || n.id || '/f.txt', 'f.txt', 10, $3,
+               now() - ($4 || ' days')::interval, now() - ($5 || ' days')::interval FROM n
        RETURNING id`,
       [userId, task!.id, opts.status, String(opts.createdDaysAgo), String(opts.receivedDaysAgo)],
     );
@@ -260,9 +261,10 @@ describe('lampiran · pembersihan memakai waktu server (received_at)', () => {
 
   it('kolom received_at ada, default-nya waktu server, dan klien tidak perlu mengisinya', async () => {
     const [{ received_at, created_at }] = await rows<{ received_at: Date; created_at: Date }>(
-      `WITH t AS (INSERT INTO public.tasks (id, user_id, title, status) VALUES (gen_random_uuid(), $1, 'x', 'todo') RETURNING id)
+      `WITH t AS (INSERT INTO public.tasks (id, user_id, title, status) VALUES (gen_random_uuid(), $1::uuid, 'x', 'todo') RETURNING id),
+            n AS (SELECT gen_random_uuid() AS id)
        INSERT INTO public.attachments (id, user_id, entity_type, entity_id, storage_key, file_name, size_bytes, status, created_at)
-       SELECT gen_random_uuid(), $1, 'task', t.id, 'k/' || gen_random_uuid(), 'f', 1, 'pending', now() - interval '10 days' FROM t
+       SELECT n.id, $1::uuid, 'task', t.id, $1::text || '/' || n.id || '/f', 'f', 1, 'pending', now() - interval '10 days' FROM t, n
        RETURNING received_at, created_at`,
       [userId],
     );
@@ -287,6 +289,56 @@ describe('lampiran · pembersihan memakai waktu server (received_at)', () => {
       receivedDaysAgo: 400,
     });
     expect(await purgeable()).not.toContain(id);
+  });
+
+  it('storage_key wajib di bawah prefix pemilik: key milik user lain ditolak CHECK', async () => {
+    const [task] = await rows<{ id: string }>(
+      `INSERT INTO public.tasks (id, user_id, title, status) VALUES (gen_random_uuid(), $1, 'induk', 'todo') RETURNING id`,
+      [userId],
+    );
+    const [{ id: other }] = await rows<{ id: string }>(
+      `INSERT INTO auth.users DEFAULT VALUES RETURNING id`,
+    );
+    const insert = (keyOwner: string, sameId: boolean) =>
+      pg.query(
+        `WITH n AS (SELECT gen_random_uuid() AS id)
+         INSERT INTO public.attachments (id, user_id, entity_type, entity_id, storage_key, file_name, size_bytes, status)
+         SELECT n.id, $1::uuid, 'task', $2::uuid,
+                $3::text || '/' || CASE WHEN $4::boolean THEN n.id ELSE gen_random_uuid() END || '/f.txt',
+                'f.txt', 1, 'pending' FROM n`,
+        [userId, task!.id, keyOwner, sameId],
+      );
+    await expect(insert(userId, true)).resolves.toBeDefined();
+    await expect(insert(other, true)).rejects.toThrow(/attachments_storage_key_owner/);
+    await expect(insert(userId, false)).rejects.toThrow(/attachments_storage_key_owner/);
+  });
+
+  it('baris lama berkey asing: cron hanya menghapus barisnya (key NULL), tidak menyentuh objek', async () => {
+    const id = await makeAttachment({ status: 'failed', createdDaysAgo: 3, receivedDaysAgo: 3 });
+    await pg.exec(`ALTER TABLE public.attachments DROP CONSTRAINT attachments_storage_key_owner`);
+    try {
+      await pg.query(
+        `UPDATE public.attachments SET storage_key = gen_random_uuid() || '/' || id || '/f.txt' WHERE id = $1`,
+        [id],
+      );
+      const [row] = await rows<{ storage_key: string | null }>(
+        `SELECT storage_key FROM public.attachments_to_purge(500) WHERE id = $1`,
+        [id],
+      );
+      expect(row).toBeDefined();
+      expect(row!.storage_key).toBeNull();
+      const known = await rows(
+        `SELECT * FROM public.attachment_keys(ARRAY(SELECT storage_key FROM public.attachments WHERE id = $1))`,
+        [id],
+      );
+      expect(known).toEqual([]);
+    } finally {
+      await pg.query(`DELETE FROM public.attachments WHERE id = $1`, [id]);
+      await pg.exec(
+        `ALTER TABLE public.attachments ADD CONSTRAINT attachments_storage_key_owner CHECK (
+           split_part(storage_key, '/', 1) = user_id::text AND split_part(storage_key, '/', 2) = id::text)`,
+      );
+    }
   });
 
   it('fungsi pembersih tetap hanya bisa dipanggil service_role', async () => {
