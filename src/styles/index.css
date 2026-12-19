@@ -379,6 +379,23 @@ textarea.glass:focus-visible,
 }
 
 /* -----------------------------------------------------------------------------
+   Kolom teks ≥ 16px di perangkat sentuh
+   iOS Safari/PWA otomatis memperbesar halaman bila kolom yang disentuh bertulisan < 16px — dan
+   kebanyakan kolom di sini `text-sm` (14px). Sengaja DI LUAR @layer agar menang atas utility
+   `text-sm`/`text-xs`/`text-[13px]`, hanya untuk pointer kasar (HP/tablet); desktop tetap 14px.
+   Kolom yang memang besar (text-base ke atas) dikecualikan supaya tidak ikut mengecil.
+   ----------------------------------------------------------------------------- */
+@media (pointer: coarse) {
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']),
+    textarea,
+    select
+  ):not(.text-base, .text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl) {
+    font-size: 16px;
+  }
+}
+
+/* -----------------------------------------------------------------------------
    Kontrol bawaan browser
    Popup <select>, pemilih tanggal, spinner angka, dan kawan-kawan digambar oleh sistem
    operasi. Yang bisa diatur hanya warnanya — bentuk, radius, dan animasinya tidak.
