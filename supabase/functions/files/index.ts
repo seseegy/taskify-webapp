@@ -20,6 +20,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { AwsClient } from 'npm:aws4fetch@1.0.20';
 import { mfaRequirementMet } from '../_shared/mfa.ts';
+import { safeEqual } from '../_shared/tempfiles.ts';
 
 const MAX_BYTES = 100 * 1024 * 1024;
 // Batas kerja satu eksekusi cleanup (Edge Function punya batas waktu): 20 halaman × 1000 objek
@@ -68,7 +69,8 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
 
-    if (CRON_SECRET && req.headers.get('x-cron-secret') === CRON_SECRET) {
+    // Pembanding waktu-konstan (sama dengan tempfiles/snippets)
+    if (safeEqual(req.headers.get('x-cron-secret'), CRON_SECRET)) {
       if (body.action === 'cleanup') return json(await cleanup());
       return json({ error: 'Bad request' }, 400);
     }
@@ -124,7 +126,8 @@ Deno.serve(async (req) => {
     }
   } catch (e) {
     console.error('[files]', e);
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    // Detail error internal hanya ke log, tidak dikirim ke klien.
+    return json({ error: 'Terjadi kesalahan di server' }, 500);
   }
 });
 
@@ -132,9 +135,15 @@ async function cleanup() {
   // 1) Lampiran kedaluwarsa menurut database
   const { data, error } = await admin.rpc('attachments_to_purge', { p_limit: 500 });
   if (error) throw error;
-  const rows = (data ?? []) as { id: string; storage_key: string }[];
+  // storage_key NULL = key di luar prefix pemilik baris (migrasi …_attachment_key_owner.sql):
+  // hapus barisnya saja, JANGAN pernah menghapus objek R2 milik orang lain.
+  const rows = (data ?? []) as { id: string; storage_key: string | null }[];
   const removed: string[] = [];
   for (const row of rows) {
+    if (!row.storage_key || !KEY_RE.test(row.storage_key)) {
+      removed.push(row.id);
+      continue;
+    }
     const res = await r2.fetch(objectUrl(row.storage_key), { method: 'DELETE' });
     if (res.ok || res.status === 404) removed.push(row.id);
   }

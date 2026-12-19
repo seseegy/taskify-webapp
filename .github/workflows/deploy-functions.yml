@@ -21,6 +21,7 @@ on:
           - tempfiles
           - files
           - send-reminders
+          - snippets
           - semua
 
 permissions:
@@ -59,7 +60,7 @@ jobs:
           FUNCTION: ${{ inputs.function }}
         run: |
           if [ "$FUNCTION" = "semua" ]; then
-            names="tempfiles files send-reminders"
+            names="tempfiles files send-reminders snippets"
           else
             names="$FUNCTION"
           fi

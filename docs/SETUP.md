@@ -454,7 +454,7 @@ Urutan ini aman: sebelum authenticator terdaftar, migrasi & Edge Function tidak 
 1. **Supabase Dashboard → Authentication → Multi-Factor**: pastikan **App Authenticator (TOTP)** aktif (bawaan aktif dan gratis).
 2. Deploy aplikasi versi baru (§5).
 3. `pnpm db:push` (migrasi `…_mfa_enforce.sql`).
-4. `pnpm fn:deploy` dan `pnpm fn:deploy:files`.
+4. `pnpm fn:deploy`, `pnpm fn:deploy:files`, `pnpm fn:deploy:tempfiles`, dan `pnpm fn:deploy:snippets`.
 5. Buka aplikasi → layar **Aktifkan verifikasi dua langkah** → pindai QR → masukkan kode. Setelah ini **semua sesi di perangkat lain otomatis keluar**; login lagi di sana dengan password + kode. Perubahan offline yang belum terunggah di perangkat itu tetap terkirim setelah login ulang dengan akun yang sama.
 6. **Pengaturan → Verifikasi dua langkah → Tambah authenticator cadangan** (perangkat lain atau password manager). Sangat disarankan, lihat §13.2.
 7. Terakhir, deploy `powersync/sync-config.yaml` ke PowerSync (Dashboard → Sync Streams → tempel → Deploy). Token tanpa kode (aal1) kini mendapat data kosong lewat sync.
@@ -648,6 +648,21 @@ select * from temp_files_to_purge(50);
 
 > Kuota 1 GB per akun ditegakkan di server (termasuk unggahan yang sedang berjalan). R2 gratis
 > sampai 10 GB penyimpanan dan unduhan (egress) gratis.
+
+## 17. Tautan snippet (Vault) — Edge Function `snippets`
+
+Migrasi `20261130000100_snippet_gist.sql` (snippet multi-berkas, visibilitas Privat/Rahasia/Publik,
+riwayat revisi) memakai Edge Function **`snippets`** untuk membuat/mencabut tautan, daftar revisi,
+memulihkan revisi, dan halaman publik `/snippet/<kunci>` — di webapp maupun APK. Tanpa fungsi ini
+semua itu gagal (404) walau snippet tetap tersimpan.
+
+1. **Migrasi**: `pnpm db:push` (lalu blok hak baca PowerSync §2.4b untuk tabel `snippet_files`,
+   kecuali `alter default privileges` sudah pernah dijalankan).
+2. **Sync Streams**: deploy ulang `powersync/sync-config.yaml` (query `snippet_files`).
+3. **Edge Function**: `pnpm fn:deploy:snippets`, atau GitHub → **Actions** → **Deploy Edge
+   Function** → `snippets` (opsi `semua` juga menyertakannya). Tidak butuh secret tambahan; fungsi
+   memeriksa JWT aal2 sendiri, jadi Verify JWT harus mati (`--no-verify-jwt`, sama dengan
+   `supabase/config.toml`).
 
 ## Troubleshooting
 
