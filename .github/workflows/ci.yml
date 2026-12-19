@@ -1,0 +1,40 @@
+# Pemeriksaan kode di setiap push & pull request: typecheck, lint, format, kontras warna,
+# tes (Vitest, termasuk migrasi Supabase di PGlite), lalu build produksi.
+# Tidak memakai secret apa pun dan tidak men-deploy.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # Versi pnpm diambil dari "packageManager" di package.json
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Pasang dependensi
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck, lint, format, kontras, tes
+        run: pnpm check
+
+      - name: Build produksi
+        run: pnpm build
