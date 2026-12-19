@@ -20,6 +20,7 @@ import {
   type LocalDate,
 } from '@/lib/date';
 import { nextDueAfterCompletion } from './recurrence';
+import { nextOccurrenceId, nextSubtaskId } from './task-ids';
 import { shiftRemindAt } from './reminder';
 
 export interface NewTaskInput {
@@ -211,7 +212,11 @@ export function useTaskActions() {
       const now = nowIso();
       const seriesId = task.series_id ?? task.id;
       const next = nextDueAfterCompletion(task.rrule!, task.due_date!, todayLocal());
-      let nextId: string | null = null;
+      // ID kejadian berikutnya DETERMINISTIK dari (seri, tanggal): bila dua perangkat sama-sama
+      // menyelesaikan kejadian ini saat offline, keduanya membuat baris yang SAMA — bukan dua
+      // baris aktif yang membuat seri bercabang selamanya. Sama persis dengan APK
+      // (TaskRepository.completeRecurring) — ubah keduanya bersamaan.
+      const nextId = next ? await nextOccurrenceId(seriesId, next) : null;
 
       await db.transaction(async (tx) => {
         await tx
@@ -225,7 +230,10 @@ export function useTaskActions() {
           })
           .where(eq(tasks.id, task.id));
 
-        if (!next) return;
+        if (!next || !nextId) return;
+        // Sudah ada (mis. tersinkron dari perangkat lain) → jangan buat ulang.
+        const existing = await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, nextId));
+        if (existing.length > 0) return;
         const row = withMeta(userId, {
           ...contentOf(task),
           due_date: next,
@@ -234,7 +242,7 @@ export function useTaskActions() {
           series_id: seriesId,
           status: 'todo' as const,
         });
-        nextId = row.id;
+        row.id = nextId;
         await tx.insert(tasks).values(row);
 
         const subs = await tx
@@ -242,11 +250,10 @@ export function useTaskActions() {
           .from(tasks)
           .where(and(eq(tasks.parent_id, task.id), isNull(tasks.deleted_at)));
         for (const s of subs) {
-          await tx
-            .insert(tasks)
-            .values(
-              withMeta(userId, { ...contentOf(s), parent_id: row.id, status: 'todo' as const }),
-            );
+          await tx.insert(tasks).values({
+            ...withMeta(userId, { ...contentOf(s), parent_id: row.id, status: 'todo' as const }),
+            id: await nextSubtaskId(nextId, s.id),
+          });
         }
       });
 

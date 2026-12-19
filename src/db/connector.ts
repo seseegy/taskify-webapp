@@ -157,8 +157,13 @@ async function applyBatch(batch: CrudOp[]): Promise<PostgrestLikeError | null> {
   switch (first.op) {
     case UpdateType.PUT: {
       const rows = batch.map((op) => ({ ...op.opData, id: op.id }));
-      // defaultToNull: false → kolom yang tidak dikirim memakai DEFAULT Postgres, bukan NULL
-      const { error } = await table.upsert(rows, { defaultToNull: false });
+      // defaultToNull: false → kolom yang tidak dikirim memakai DEFAULT Postgres, bukan NULL.
+      // ignoreDuplicates: PUT hanya lahir dari INSERT lokal. Bila baris ber-id sama sudah ada di
+      // server, itu baris ber-id deterministik (kejadian transaksi berulang, hutang, tugas
+      // berikutnya) yang sudah dibuat — dan mungkin sudah disunting/dihapus — perangkat lain.
+      // Menimpanya (merge) mengembalikan nilai basi dari perangkat yang lama offline, jadi baris
+      // server dipertahankan (ON CONFLICT DO NOTHING) dan salinan lokal diganti saat sync turun.
+      const { error } = await table.upsert(rows, { defaultToNull: false, ignoreDuplicates: true });
       return error;
     }
     case UpdateType.PATCH: {
