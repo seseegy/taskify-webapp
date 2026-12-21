@@ -7,6 +7,8 @@ import { SaveIndicator, type SaveState } from '@/components/ui/SaveIndicator';
 import { toast } from '@/components/ui/toast-store';
 import type { Note } from '@/db/schema';
 import { LinksPanel } from '@/features/links/LinksPanel';
+import { LockToggle } from '@/features/sandi/components/LockToggle';
+import { useLockedActions } from '@/features/sandi/locked';
 import { TagPicker } from '@/features/tags/TagPicker';
 import { formatLocalDate, type LocalDate } from '@/lib/date';
 import { wordCount } from '@/lib/markdown';
@@ -20,6 +22,11 @@ interface Props {
   draftDate: LocalDate | null;
   onCreated: (id: string) => void;
   onBack: () => void;
+  /**
+   * Catatan TERKUNCI yang sudah dibuka di `VaultGate`: DEK untuk menyimpan isi terenkripsi, dan isi
+   * hasil dekripsi sebagai nilai awal (kolom `content` baris terkunci selalu kosong).
+   */
+  locked?: { dek: CryptoKey; content: string };
 }
 
 const DEBOUNCE_MS = 700;
@@ -32,11 +39,13 @@ const DEBOUNCE_MS = 700;
  * - Jika simpan gagal, perubahan dikembalikan ke antrean (tidak hilang) dan bisa dicoba lagi.
  * State lokal adalah sumber kebenaran selama mengedit (data sync tidak menimpa ketikan).
  */
-export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
+export function NoteEditor({ note, draftDate, onCreated, onBack, locked }: Props) {
   const actions = useNoteActions();
+  const lockedActions = useLockedActions('notes');
   const today = useToday();
   const [title, setTitle] = useState(note?.title ?? '');
-  const [content, setContent] = useState(note?.content ?? '');
+  const [content, setContent] = useState(locked?.content ?? note?.content ?? '');
+  const lockedDek = locked?.dek ?? null;
   const [date, setDate] = useState<LocalDate | null>(note ? note.note_date : draftDate);
   const [pinned, setPinned] = useState(note?.is_pinned === 1);
   const [state, setState] = useState<SaveState>(note ? 'saved' : 'idle');
@@ -91,6 +100,11 @@ export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
             });
             setSavedId(idRef.current);
             onCreatedRef.current(idRef.current);
+          } else if (lockedDek && patch.content !== undefined) {
+            // Terkunci: isi HANYA ditulis sebagai ciphertext; judul/tanggal/pin tetap biasa.
+            const { content: text, ...rest } = patch;
+            await lockedActions.save(lockedDek, idRef.current, { content: text, mood: null });
+            if (Object.keys(rest).length) await actions.update(idRef.current, rest);
           } else {
             await actions.update(idRef.current, patch);
           }
@@ -112,7 +126,7 @@ export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
       });
       return chainRef.current;
     },
-    [actions],
+    [actions, lockedActions, lockedDek],
   );
 
   const queue = (patch: NotePatch, immediate = false) => {
@@ -206,6 +220,26 @@ export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
         >
           {pinned ? <PinOff /> : <Pin />}
         </Button>
+        {savedId && !removed && (
+          <LockToggle
+            locked={lockedDek !== null}
+            noun="catatan"
+            onLock={async (dek) => {
+              await flush();
+              await lockedActions.lock(dek, savedId, {
+                content: latestRef.current.content,
+                mood: null,
+              });
+            }}
+            onUnlock={async () => {
+              await flush();
+              await lockedActions.unlock(savedId, {
+                content: latestRef.current.content,
+                mood: null,
+              });
+            }}
+          />
+        )}
         {savedId && !removed && (
           <Button
             size="icon"

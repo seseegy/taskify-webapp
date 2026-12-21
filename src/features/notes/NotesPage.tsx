@@ -1,4 +1,13 @@
-import { Download, Pin, Plus, Search, StickyNote, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Download,
+  LockKeyhole,
+  Pin,
+  Plus,
+  Search,
+  StickyNote,
+  Trash2,
+} from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -9,6 +18,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { toast } from '@/components/ui/toast-store';
 import type { Note } from '@/db/schema';
+import { VaultGate } from '@/features/sandi/components/VaultGate';
+import { isLocked, LOCKED_PREVIEW, useLockedPayload } from '@/features/sandi/locked';
 import { TagChip } from '@/features/tags/TagPicker';
 import { useTagMap } from '@/features/tags/tag-actions';
 import { formatLocalDate, type LocalDate } from '@/lib/date';
@@ -138,13 +149,22 @@ export function NotesPage() {
         <div className={cn('min-w-0', !editor && 'hidden lg:block')}>
           {editor ? (
             <Card className="animate-fade-up p-4 sm:p-6">
-              <NoteEditor
-                key={editor.key}
-                note={editor.note}
-                draftDate={editor.draftDate}
-                onCreated={onCreated}
-                onBack={() => go(null)}
-              />
+              {editor.note && isLocked(editor.note) ? (
+                <LockedNote
+                  // Kunci berganti (dikunci/dilepas) → editor dipasang ulang dengan nilai awal baru
+                  key={`${editor.key}:terkunci`}
+                  note={editor.note}
+                  onBack={() => go(null)}
+                />
+              ) : (
+                <NoteEditor
+                  key={editor.key}
+                  note={editor.note}
+                  draftDate={editor.draftDate}
+                  onCreated={onCreated}
+                  onBack={() => go(null)}
+                />
+              )}
             </Card>
           ) : noteId ? null : (
             <NotesOverview today={today} onCreate={create} />
@@ -366,7 +386,8 @@ const NoteItem = memo(
     tags: { id: string; name: string; color: string | null }[];
     onOpen: (id: string) => void;
   }) {
-    const excerpt = plainExcerpt(note.content, 110);
+    const locked = isLocked(note);
+    const excerpt = locked ? LOCKED_PREVIEW : plainExcerpt(note.content, 110);
     const dated = note.note_date !== null;
     return (
       <button
@@ -401,8 +422,11 @@ const NoteItem = memo(
             {note.is_pinned === 1 && (
               <Pin className="size-3 shrink-0 text-primary" aria-label="Disematkan" />
             )}
+            {locked && <LockKeyhole className="size-3 shrink-0 text-muted" aria-label="Terkunci" />}
           </span>
-          <span className="line-clamp-2 text-xs text-muted">{excerpt || 'Belum ada isi'}</span>
+          <span className={cn('line-clamp-2 text-xs text-muted', locked && 'italic')}>
+            {excerpt || 'Belum ada isi'}
+          </span>
           <span className="mt-1 flex flex-wrap items-center gap-1">
             <span className="text-[11px] font-semibold text-muted">
               {noteDateLabel(note.note_date, today)}
@@ -427,5 +451,64 @@ const NoteItem = memo(
     a.note.note_date === b.note.note_date &&
     a.note.title === b.note.title &&
     a.note.content === b.note.content &&
+    a.note.enc === b.note.enc &&
     a.note.is_pinned === b.note.is_pinned,
 );
+
+/**
+ * Catatan TERKUNCI: judul tetap terlihat, isi baru didekripsi setelah brankas Sandi dibuka.
+ * Hasil dekripsi hanya hidup di komponen ini (hilang begitu brankas dikunci lagi).
+ */
+function LockedNote({ note, onBack }: { note: Note; onBack: () => void }) {
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Kembali ke daftar"
+          onClick={onBack}
+          className="lg:hidden"
+        >
+          <ArrowLeft />
+        </Button>
+        <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">
+          {note.title || 'Catatan terkunci'}
+        </h2>
+      </div>
+      <VaultGate
+        reason="Isi catatan ini dikunci dengan brankas Sandi. Buka brankas untuk membaca dan mengubahnya."
+        absentDescription="Isi catatan ini dikunci dengan brankas Sandi. Judulnya tetap terlihat tanpa brankas."
+        onLeave={onBack}
+      >
+        {(dek) => <LockedNoteBody note={note} dek={dek} onBack={onBack} />}
+      </VaultGate>
+    </div>
+  );
+}
+
+function LockedNoteBody({ note, dek, onBack }: { note: Note; dek: CryptoKey; onBack: () => void }) {
+  const state = useLockedPayload('notes', note, dek);
+  if (state.status === 'loading')
+    return (
+      <p className="py-8 text-center text-sm text-muted" role="status">
+        Membuka catatan…
+      </p>
+    );
+  if (state.status === 'failed')
+    return (
+      <p className="rounded-xl bg-danger/10 p-3 text-sm text-danger" role="alert">
+        Isi catatan ini tidak bisa dibuka dengan kunci brankas saat ini (rusak, atau dikunci dengan
+        kunci lain). Isinya dibiarkan apa adanya.
+      </p>
+    );
+  return (
+    <NoteEditor
+      note={note}
+      draftDate={null}
+      onCreated={() => {}}
+      onBack={onBack}
+      locked={{ dek, content: state.payload.content }}
+    />
+  );
+}

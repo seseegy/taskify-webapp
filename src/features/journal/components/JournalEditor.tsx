@@ -10,6 +10,9 @@ import { formatLocalDate, type LocalDate } from '@/lib/date';
 import { wordCount } from '@/lib/markdown';
 import { AttachmentList } from '@/features/attachments/AttachmentList';
 import { LinksPanel } from '@/features/links/LinksPanel';
+import { LockToggle } from '@/features/sandi/components/LockToggle';
+import type { LockedPayload } from '@/features/sandi/crypto';
+import { useLockedActions } from '@/features/sandi/locked';
 import { TagPicker } from '@/features/tags/TagPicker';
 import { useJournalActions, type JournalPatch } from '../journal-actions';
 import { MoodPicker } from './MoodPicker';
@@ -23,6 +26,11 @@ interface Props {
   draftContent?: string;
   onCreated: (id: string) => void;
   onBack: () => void;
+  /**
+   * Entri TERKUNCI yang sudah dibuka di `VaultGate`: DEK untuk menyimpan, dan isi + mood hasil
+   * dekripsi sebagai nilai awal (kolom teks biasa baris terkunci selalu kosong).
+   */
+  locked?: { dek: CryptoKey; payload: LockedPayload };
 }
 
 const DEBOUNCE_MS = 700;
@@ -50,11 +58,24 @@ export function JournalEditor({
   draftContent,
   onCreated,
   onBack,
+  locked,
 }: Props) {
   const actions = useJournalActions();
+  const lockedActions = useLockedActions('journal_entries');
   const [title, setTitle] = useState(entry?.title ?? draftTitle ?? '');
-  const [content, setContent] = useState(entry?.content ?? draftContent ?? '');
-  const [mood, setMood] = useState<number | null>(entry?.mood ?? null);
+  const [content, setContent] = useState(
+    locked?.payload.content ?? entry?.content ?? draftContent ?? '',
+  );
+  const [mood, setMood] = useState<number | null>(
+    locked ? locked.payload.mood : (entry?.mood ?? null),
+  );
+  const lockedDek = locked?.dek ?? null;
+  /**
+   * Isi + mood TERAKHIR yang dienkripsi. Ciphertext selalu memuat keduanya, jadi perubahan salah
+   * satunya digabung dengan nilai ini — bukan dengan `latestRef`, yang baru diperbarui setelah
+   * render (ganti mood menyimpan seketika, sebelum render itu).
+   */
+  const lockedRef = useRef<LockedPayload>(locked?.payload ?? { content: '', mood: null });
   const [date, setDate] = useState<LocalDate>(entry?.entry_date ?? draftDate);
   const [pinned, setPinned] = useState(entry?.is_pinned === 1);
   const [state, setState] = useState<SaveState>(entry ? 'saved' : 'idle');
@@ -111,6 +132,16 @@ export function JournalEditor({
             });
             setSavedId(idRef.current);
             onCreatedRef.current(idRef.current);
+          } else if (lockedDek && ('content' in patch || 'mood' in patch)) {
+            // Terkunci: isi & mood HANYA ditulis sebagai ciphertext; judul/tanggal/pin biasa.
+            const { content: text, mood: m, ...rest } = patch;
+            const next: LockedPayload = {
+              content: text ?? lockedRef.current.content,
+              mood: 'mood' in patch ? (m ?? null) : lockedRef.current.mood,
+            };
+            await lockedActions.save(lockedDek, idRef.current, next);
+            lockedRef.current = next;
+            if (Object.keys(rest).length) await actions.update(idRef.current, rest);
           } else {
             await actions.update(idRef.current, patch);
           }
@@ -132,7 +163,7 @@ export function JournalEditor({
       });
       return chainRef.current;
     },
-    [actions],
+    [actions, lockedActions, lockedDek],
   );
 
   const queue = (patch: JournalPatch, immediate = false) => {
@@ -203,6 +234,22 @@ export function JournalEditor({
         >
           {pinned ? <PinOff /> : <Pin />}
         </Button>
+        {savedId && !removed && (
+          <LockToggle
+            locked={lockedDek !== null}
+            noun="entri jurnal"
+            onLock={async (dek) => {
+              await flush();
+              const { content: c, mood: m } = latestRef.current;
+              await lockedActions.lock(dek, savedId, { content: c, mood: m });
+            }}
+            onUnlock={async () => {
+              await flush();
+              const { content: c, mood: m } = latestRef.current;
+              await lockedActions.unlock(savedId, { content: c, mood: m });
+            }}
+          />
+        )}
         {savedId && !removed && (
           <Button
             size="icon"

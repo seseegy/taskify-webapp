@@ -93,7 +93,7 @@ export function useOpenEntity() {
 export const ENTITY_UNION = `
   SELECT 'task' AS type, id, title, due_date AS subtitle, deleted_at, updated_at FROM tasks
   UNION ALL
-  SELECT 'journal_entry', id, COALESCE(NULLIF(title, ''), substr(content, 1, 80), 'Jurnal'), entry_date, deleted_at, updated_at
+  SELECT 'journal_entry', id, COALESCE(NULLIF(title, ''), NULLIF(substr(content, 1, 80), ''), 'Jurnal'), entry_date, deleted_at, updated_at
     FROM journal_entries
   UNION ALL
   SELECT 'note', id, COALESCE(NULLIF(title, ''), NULLIF(substr(content, 1, 80), ''), 'Catatan'), note_date, deleted_at, updated_at

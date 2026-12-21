@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { formatLocalDate, type LocalDate } from '@/lib/date';
+import { isLocked, LOCKED_PREVIEW } from '@/features/sandi/locked';
 import { plainExcerpt } from '@/lib/markdown';
 import { cn } from '@/lib/utils';
 import { useNoteCounts, useNotesOnDate } from '../note-queries';
@@ -83,7 +84,9 @@ export function NotesOverview({
                       {n.title || 'Tanpa judul'}
                     </span>
                     <span className="block truncate text-xs text-muted">
-                      {plainExcerpt(n.content, 90) || 'Belum ada isi'}
+                      {isLocked(n)
+                        ? LOCKED_PREVIEW
+                        : plainExcerpt(n.content, 90) || 'Belum ada isi'}
                     </span>
                   </span>
                 </Link>

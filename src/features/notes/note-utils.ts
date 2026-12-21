@@ -68,13 +68,20 @@ export function noteDateLabel(date: LocalDate | null, today: LocalDate): string 
 
 /** Ekspor semua catatan menjadi satu file Markdown. */
 export function notesToMarkdown(
-  notes: { note_date: string | null; title: string | null; content: string }[],
+  notes: {
+    note_date: string | null;
+    title: string | null;
+    content: string;
+    /** Terkunci (isi dienkripsi Sandi): diekspor sebagai penanda, bukan isi kosong. */
+    enc?: string | null;
+  }[],
 ): string {
   return notes
     .map((n) => {
       const head = `## ${n.title?.trim() || 'Tanpa judul'}`;
       const meta = n.note_date ? `\n_${n.note_date}_\n` : '';
-      return `${head}\n${meta}\n${n.content.trim()}\n`;
+      const body = n.enc != null ? '_(isi terkunci dengan Sandi)_' : n.content.trim();
+      return `${head}\n${meta}\n${body}\n`;
     })
     .join('\n---\n\n');
 }

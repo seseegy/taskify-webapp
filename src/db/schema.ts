@@ -143,6 +143,8 @@ export const journalEntries = sqliteTable(
     content: text('content').notNull(),
     mood: integer('mood'),
     is_pinned: integer('is_pinned').notNull(),
+    /** Terkunci: isi + mood terenkripsi DEK Sandi (content '' & mood null). Lihat crypto.ts. */
+    enc: text('enc'),
   },
   (t) => [index('journal_entries_date').on(t.entry_date)],
 );
@@ -160,6 +162,8 @@ export const notes = sqliteTable(
     title: text('title'),
     content: text('content').notNull(),
     is_pinned: integer('is_pinned').notNull(),
+    /** Terkunci: isi terenkripsi DEK Sandi (content ''). Lihat crypto.ts encryptLocked. */
+    enc: text('enc'),
   },
   (t) => [index('notes_date').on(t.note_date)],
 );
@@ -332,7 +336,14 @@ export const attachments = sqliteTable(
  * `vault_enc_guard` + RPC `apply_vault_rotation`, migrasi …_vault_key_guard.sql — diuji sama).
  * Menambah jenis data terenkripsi DEK = tambah di sini DAN di migrasi.
  */
-export const VAULT_ENCRYPTED_TABLES = ['pw_items', 'pw_totp_log', 'config_versions'] as const;
+export const VAULT_ENCRYPTED_TABLES = [
+  'pw_items',
+  'pw_totp_log',
+  'config_versions',
+  // Hanya baris TERKUNCI (enc terisi); lihat migrasi …_locked_notes.sql.
+  'notes',
+  'journal_entries',
+] as const;
 export const pwKeys = sqliteTable('pw_keys', {
   ...base(),
   version: integer('version').notNull(),
@@ -526,6 +537,9 @@ export const AppSchema = new DrizzleAppSchema({
   pwItems: { tableDefinition: pwItems, options: trackOldEnc },
   pwTotpLog: { tableDefinition: pwTotpLog, options: trackOldEnc },
   configVersions: { tableDefinition: configVersions, options: trackOldEnc },
+  // Catatan & jurnal TERKUNCI ikut rotasi kunci brankas → sidik `enc` lama juga diperlukan.
+  notes: { tableDefinition: notes, options: trackOldEnc },
+  journalEntries: { tableDefinition: journalEntries, options: trackOldEnc },
   uploadErrors: { tableDefinition: uploadErrors, options: { localOnly: true } },
 });
 

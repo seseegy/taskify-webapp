@@ -1,6 +1,7 @@
 import { Pin, Plus, StickyNote } from 'lucide-react';
 import { Link } from 'react-router';
 import type { LocalDate } from '@/lib/date';
+import { isLocked, LOCKED_PREVIEW } from '@/features/sandi/locked';
 import { plainExcerpt } from '@/lib/markdown';
 import { useNotesOnDate } from '../note-queries';
 
@@ -37,7 +38,7 @@ export function DayNotes({ date }: { date: LocalDate }) {
                   )}
                 </span>
                 <span className="block truncate text-xs text-muted">
-                  {plainExcerpt(n.content, 70) || 'Belum ada isi'}
+                  {isLocked(n) ? LOCKED_PREVIEW : plainExcerpt(n.content, 70) || 'Belum ada isi'}
                 </span>
               </span>
             </Link>

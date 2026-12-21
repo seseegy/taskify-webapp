@@ -1,4 +1,13 @@
-import { Download, NotebookPen, Pin, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Download,
+  LockKeyhole,
+  NotebookPen,
+  Pin,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -7,6 +16,8 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { toast } from '@/components/ui/toast-store';
 import type { JournalEntry } from '@/db/schema';
+import { VaultGate } from '@/features/sandi/components/VaultGate';
+import { isLocked, LOCKED_PREVIEW, useLockedPayload } from '@/features/sandi/locked';
 import { formatLocalDate, relativeDayLabel, type LocalDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { JournalEditor } from './components/JournalEditor';
@@ -139,15 +150,24 @@ export function JournalPage() {
         <div className={cn('min-w-0', !editor && 'hidden lg:block')}>
           {editor ? (
             <Card className="animate-fade-up p-4 sm:p-6">
-              <JournalEditor
-                key={editor.key}
-                entry={editor.entry}
-                draftDate={editor.draftDate}
-                draftTitle={editor.draftTitle}
-                draftContent={editor.draftContent}
-                onCreated={onCreated}
-                onBack={() => go(null)}
-              />
+              {editor.entry && isLocked(editor.entry) ? (
+                <LockedEntry
+                  // Kunci berganti (dikunci/dilepas) → editor dipasang ulang dengan nilai awal baru
+                  key={`${editor.key}:terkunci`}
+                  entry={editor.entry}
+                  onBack={() => go(null)}
+                />
+              ) : (
+                <JournalEditor
+                  key={editor.key}
+                  entry={editor.entry}
+                  draftDate={editor.draftDate}
+                  draftTitle={editor.draftTitle}
+                  draftContent={editor.draftContent}
+                  onCreated={onCreated}
+                  onBack={() => go(null)}
+                />
+              )}
             </Card>
           ) : entriId ? null : (
             <JournalInsights today={today} />
@@ -377,7 +397,8 @@ const EntryItem = memo(function EntryItem({
   onOpen: (id: string) => void;
 }) {
   const m = moodOf(entry.mood);
-  const excerpt = plainExcerpt(entry.content, 110);
+  const locked = isLocked(entry);
+  const excerpt = locked ? LOCKED_PREVIEW : plainExcerpt(entry.content, 110);
   return (
     <button
       type="button"
@@ -405,8 +426,11 @@ const EntryItem = memo(function EntryItem({
             {entry.title || relativeDayLabel(entry.entry_date, today)}
           </span>
           {m && <MoodIcon mood={entry.mood} />}
+          {locked && <LockKeyhole className="size-3 shrink-0 text-muted" aria-label="Terkunci" />}
         </span>
-        <span className="line-clamp-2 text-xs text-muted">{excerpt || 'Belum ada isi'}</span>
+        <span className={cn('line-clamp-2 text-xs text-muted', locked && 'italic')}>
+          {excerpt || 'Belum ada isi'}
+        </span>
       </span>
     </button>
   );
@@ -424,6 +448,7 @@ function sameEntryItem(
     a.entry.entry_date === b.entry.entry_date &&
     a.entry.title === b.entry.title &&
     a.entry.content === b.entry.content &&
+    a.entry.enc === b.entry.enc &&
     a.entry.mood === b.entry.mood
   );
 }
@@ -453,4 +478,70 @@ function reflectionTemplate(kind: string | null, from: string | null, to: string
       '',
     ].join('\n'),
   };
+}
+
+/**
+ * Entri jurnal TERKUNCI: tanggal & judul tetap terlihat, isi + mood baru didekripsi setelah
+ * brankas Sandi dibuka. Hasil dekripsi hanya hidup di komponen ini.
+ */
+function LockedEntry({ entry, onBack }: { entry: JournalEntry; onBack: () => void }) {
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Kembali ke daftar"
+          onClick={onBack}
+          className="lg:hidden"
+        >
+          <ArrowLeft />
+        </Button>
+        <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">
+          {entry.title || formatLocalDate(entry.entry_date, 'EEEE, d MMMM yyyy')}
+        </h2>
+      </div>
+      <VaultGate
+        reason="Isi dan mood entri ini dikunci dengan brankas Sandi. Buka brankas untuk membaca dan mengubahnya."
+        absentDescription="Isi entri ini dikunci dengan brankas Sandi. Tanggal & judulnya tetap terlihat tanpa brankas."
+        onLeave={onBack}
+      >
+        {(dek) => <LockedEntryBody entry={entry} dek={dek} onBack={onBack} />}
+      </VaultGate>
+    </div>
+  );
+}
+
+function LockedEntryBody({
+  entry,
+  dek,
+  onBack,
+}: {
+  entry: JournalEntry;
+  dek: CryptoKey;
+  onBack: () => void;
+}) {
+  const state = useLockedPayload('journal_entries', entry, dek);
+  if (state.status === 'loading')
+    return (
+      <p className="py-8 text-center text-sm text-muted" role="status">
+        Membuka entri…
+      </p>
+    );
+  if (state.status === 'failed')
+    return (
+      <p className="rounded-xl bg-danger/10 p-3 text-sm text-danger" role="alert">
+        Isi entri ini tidak bisa dibuka dengan kunci brankas saat ini (rusak, atau dikunci dengan
+        kunci lain). Isinya dibiarkan apa adanya.
+      </p>
+    );
+  return (
+    <JournalEditor
+      entry={entry}
+      draftDate={entry.entry_date}
+      onCreated={() => {}}
+      onBack={onBack}
+      locked={{ dek, payload: state.payload }}
+    />
+  );
 }

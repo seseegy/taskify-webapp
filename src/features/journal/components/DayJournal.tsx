@@ -2,6 +2,7 @@ import { NotebookPen, Plus } from 'lucide-react';
 import { Link } from 'react-router';
 import type { LocalDate } from '@/lib/date';
 import { useEntriesOnDate } from '../journal-queries';
+import { isLocked, LOCKED_PREVIEW } from '@/features/sandi/locked';
 import { plainExcerpt } from '@/lib/markdown';
 import { MoodIcon } from './MoodIcon';
 
@@ -39,7 +40,7 @@ export function DayJournal({ date }: { date: LocalDate }) {
                   {e.title || 'Tanpa judul'}
                 </span>
                 <span className="block truncate text-xs text-muted">
-                  {plainExcerpt(e.content, 70) || 'Belum ada isi'}
+                  {isLocked(e) ? LOCKED_PREVIEW : plainExcerpt(e.content, 70) || 'Belum ada isi'}
                 </span>
               </span>
             </Link>

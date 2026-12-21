@@ -1729,6 +1729,172 @@ describe('Sandi · penjaga kunci brankas (label kunci, rotasi atomik)', () => {
     }
     expect((await keyOf(u)).wrapped_key).toBe(W1);
   });
+
+  // ---------------------------------------------------------------- catatan & jurnal terkunci
+  // (migrasi …_locked_notes.sql) — isi dienkripsi DEK yang sama, jadi ikut aturan kunci & rotasi.
+  const putNote = (uid: string, id: string, v: { content?: string; enc?: string | null }) =>
+    asUser(uid, () =>
+      pg.query(`INSERT INTO public.notes (id, content, enc) VALUES ($1, $2, $3)`, [
+        id,
+        v.content ?? '',
+        v.enc ?? null,
+      ]),
+    );
+  const putJournal = (
+    uid: string,
+    id: string,
+    v: { content?: string; mood?: number | null; enc?: string | null },
+  ) =>
+    asUser(uid, () =>
+      pg.query(
+        `INSERT INTO public.journal_entries (id, entry_date, content, mood, enc)
+         VALUES ($1, current_date, $2, $3, $4)`,
+        [id, v.content ?? '', v.mood ?? null, v.enc ?? null],
+      ),
+    );
+  const noteEnc = async (id: string) =>
+    (await rows<{ enc: string | null }>(`SELECT enc FROM public.notes WHERE id = $1`, [id]))[0]!
+      .enc;
+  const journalEnc = async (id: string) =>
+    (
+      await rows<{ enc: string | null }>(`SELECT enc FROM public.journal_entries WHERE id = $1`, [
+        id,
+      ])
+    )[0]!.enc;
+
+  it('terkunci: baris tetap tanpa isi teks biasa (content kosong, mood null) — juga dari klien lama', async () => {
+    const u = await newUser();
+    await makeKey(u);
+    await expect(
+      putNote(u, await uuid(), { content: 'rahasia', enc: `${ref1}.${body}` }),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      putJournal(u, await uuid(), { mood: 4, enc: `${ref1}.${body}` }),
+    ).rejects.toMatchObject({ code: '23514' });
+    const n = await uuid();
+    await putNote(u, n, { enc: `${ref1}.${body}` });
+    // Klien lama (belum kenal kunci) mengetik di catatan yang tampak kosong → ditolak, isi aman
+    await expect(
+      asUser(u, () => pg.query(`UPDATE public.notes SET content = 'bocor' WHERE id = $1`, [n])),
+    ).rejects.toMatchObject({ code: '23514' });
+    expect(await noteEnc(n)).toBe(`${ref1}.${body}`);
+  });
+
+  it('tidak terkunci: tidak butuh brankas sama sekali (pengguna tanpa Sandi tidak terdampak)', async () => {
+    const u = await newUser();
+    await expect(putNote(u, await uuid(), { content: 'biasa' })).resolves.toBeDefined();
+    await expect(
+      putJournal(u, await uuid(), { content: 'hari ini', mood: 3 }),
+    ).resolves.toBeDefined();
+    // ...tetapi mengunci tanpa brankas ditolak (sama dengan data Sandi lain)
+    await expect(putNote(u, await uuid(), { enc: `${ref1}.${body}` })).rejects.toMatchObject({
+      code: '23V03',
+    });
+  });
+
+  it('mengunci memakai label kunci saat ini; label lain ditolak; membuka kunci (enc → null) tidak diperiksa', async () => {
+    const u = await newUser();
+    await makeKey(u);
+    const n = await uuid();
+    await putNote(u, n, { content: 'isi' });
+    await expect(
+      asUser(u, () =>
+        pg.query(`UPDATE public.notes SET content = '', enc = $1 WHERE id = $2`, [
+          `${ref2}.${body}`,
+          n,
+        ]),
+      ),
+    ).rejects.toMatchObject({ code: '23V03' });
+    await asUser(u, () =>
+      pg.query(`UPDATE public.notes SET content = '', enc = $1 WHERE id = $2`, [
+        `${ref1}.${body}`,
+        n,
+      ]),
+    );
+    await asUser(u, () =>
+      pg.query(`UPDATE public.notes SET enc = null, content = 'isi lagi' WHERE id = $1`, [n]),
+    );
+    expect(await noteEnc(n)).toBeNull();
+  });
+
+  /** Brankas + satu catatan & satu jurnal terkunci (+ catatan biasa yang tidak boleh tersentuh). */
+  async function vaultWithLocked() {
+    const base = await vaultWithData();
+    const note = await uuid();
+    const journal = await uuid();
+    const plain = await uuid();
+    const old = { note: `${ref1}.note${body}`, journal: `${ref1}.jrnl${body}` };
+    await putNote(base.u, note, { enc: old.note });
+    await putJournal(base.u, journal, { enc: old.journal });
+    await putNote(base.u, plain, { content: 'tidak terkunci' });
+    const lockedRows = async (enc: (r: string) => string | null) => [
+      ...(await base.allRows(enc)),
+      { t: 'notes', id: note, enc: enc('note'), b: await sha256Hex16(old.note) },
+      { t: 'journal_entries', id: journal, enc: enc('jrnl'), b: await sha256Hex16(old.journal) },
+    ];
+    return { ...base, note, journal, plain, lockedRows };
+  }
+
+  it('rotasi mengenkripsi ulang catatan & jurnal terkunci dalam transaksi yang sama', async () => {
+    const { u, keyId, note, journal, plain, lockedRows } = await vaultWithLocked();
+    const r = await rotate(
+      u,
+      { id: keyId, wrapped_key: W2, rotated_from: ref1 },
+      await lockedRows((n) => `${ref2}.${n}${body}`),
+    );
+    expect(r).toEqual({ reencrypted: 5 });
+    expect(await noteEnc(note)).toBe(`${ref2}.note${body}`);
+    expect(await journalEnc(journal)).toBe(`${ref2}.jrnl${body}`);
+    expect(await noteEnc(plain)).toBeNull();
+    // Setelah rotasi: mengunci dengan kunci lama (perangkat offline) ditolak
+    await expect(putNote(u, await uuid(), { enc: `${ref1}.${body}` })).rejects.toMatchObject({
+      code: '23V03',
+    });
+  });
+
+  it('kelengkapan: catatan/jurnal terkunci yang belum sampai di perangkat → rotasi ditolak (23V02), tidak ada yang berubah', async () => {
+    for (const drop of ['notes', 'journal_entries']) {
+      const { u, keyId, note, lockedRows } = await vaultWithLocked();
+      const partial = (await lockedRows(() => `${ref2}.${body}`)).filter((r) => r.t !== drop);
+      await expect(
+        rotate(u, { id: keyId, wrapped_key: W2, rotated_from: ref1 }, partial),
+        drop,
+      ).rejects.toMatchObject({ code: '23V02' });
+      expect((await keyOf(u)).wrapped_key, drop).toBe(W1);
+      expect(await noteEnc(note), drop).toBe(`${ref1}.note${body}`);
+    }
+  });
+
+  it('versi: catatan yang kuncinya dilepas / diedit perangkat lain sejak dienkripsi ulang → 23V02, edit itu utuh', async () => {
+    const { u, keyId, note, journal, lockedRows } = await vaultWithLocked();
+    const rowsArg = await lockedRows(() => `${ref2}.${body}`);
+    await asUser(u, () =>
+      pg.query(`UPDATE public.notes SET enc = null, content = 'dibuka di HP lain' WHERE id = $1`, [
+        note,
+      ]),
+    );
+    await expect(
+      rotate(u, { id: keyId, wrapped_key: W2, rotated_from: ref1 }, rowsArg),
+    ).rejects.toMatchObject({ code: '23V02' });
+    const [{ content }] = await rows<{ content: string }>(
+      `SELECT content FROM public.notes WHERE id = $1`,
+      [note],
+    );
+    expect(content).toBe('dibuka di HP lain');
+    expect(await journalEnc(journal)).toBe(`${ref1}.jrnl${body}`);
+    expect((await keyOf(u)).wrapped_key).toBe(W1);
+  });
+
+  it('catatan terkunci di Sampah tetap ikut rotasi (data yang bisa dipulihkan tidak boleh hilang)', async () => {
+    const { u, keyId, note, lockedRows } = await vaultWithLocked();
+    await asUser(u, () =>
+      pg.query(`UPDATE public.notes SET deleted_at = now() WHERE id = $1`, [note]),
+    );
+    const partial = (await lockedRows(() => `${ref2}.${body}`)).filter((r) => r.id !== note);
+    await expect(
+      rotate(u, { id: keyId, wrapped_key: W2, rotated_from: ref1 }, partial),
+    ).rejects.toMatchObject({ code: '23V02' });
+  });
 });
 
 // -----------------------------------------------------------------------------------------
