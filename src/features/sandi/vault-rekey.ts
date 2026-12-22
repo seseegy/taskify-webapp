@@ -1,12 +1,13 @@
-import { eq } from 'drizzle-orm';
+import { eq, isNotNull } from 'drizzle-orm';
 import type { AppDatabase } from '@/db/database';
 import { touch } from '@/db/mutations';
-import { configVersions, pwItems, pwKeys, pwTotpLog } from '@/db/schema';
+import { configVersions, journalEntries, notes, pwItems, pwKeys, pwTotpLog } from '@/db/schema';
 import {
   ITEM_VERSION,
   keyRef,
   reencryptConfigVersions,
   reencryptItems,
+  reencryptLocked,
   reencryptTotpLog,
   SandiError,
   type RewrittenVault,
@@ -30,6 +31,10 @@ export interface RekeyResult {
   configReencrypted: number;
   /** Versi konfigurasi yang tidak bisa dibuka; dibiarkan apa adanya. */
   configSkipped: number;
+  /** Catatan & entri jurnal TERKUNCI yang berhasil dienkripsi ulang. */
+  lockedReencrypted: number;
+  /** Catatan & entri jurnal terkunci yang tidak bisa dibuka; dibiarkan apa adanya. */
+  lockedSkipped: number;
 }
 
 /**
@@ -40,6 +45,7 @@ export interface RekeyResult {
  *   - `pw_items`     semua baris, TERMASUK yang ada di Sampah
  *   - `pw_totp_log`  riwayat kode
  *   - `config_versions`  semua versi berkas konfigurasi Vault
+ *   - `notes`, `journal_entries`  baris TERKUNCI (`enc` terisi), termasuk yang di Sampah
  *
  * Setiap jenis data baru yang dienkripsi dengan DEK brankas HARUS ditambahkan di sini. Kalau
  * terlewat, mengganti master password membuat data itu tidak bisa dibuka selamanya — kunci lama
@@ -95,6 +101,32 @@ export async function rekeyVaultRows(
     toRef,
   );
 
+  const lockedNoteRows = (
+    await db.select({ id: notes.id, enc: notes.enc }).from(notes).where(isNotNull(notes.enc))
+  ).map((r) => ({ id: r.id, enc: r.enc! }));
+  const lockedNotes = await reencryptLocked(
+    lockedNoteRows,
+    vault.previousDek,
+    vault.dek,
+    userId,
+    'notes',
+    toRef,
+  );
+  const lockedJournalRows = (
+    await db
+      .select({ id: journalEntries.id, enc: journalEntries.enc })
+      .from(journalEntries)
+      .where(isNotNull(journalEntries.enc))
+  ).map((r) => ({ id: r.id, enc: r.enc! }));
+  const lockedJournal = await reencryptLocked(
+    lockedJournalRows,
+    vault.previousDek,
+    vault.dek,
+    userId,
+    'journal_entries',
+    toRef,
+  );
+
   await db
     .update(pwKeys)
     .set(touch({ ...vault.record, rotated_from: fromRef }))
@@ -126,6 +158,22 @@ export async function rekeyVaultRows(
   for (const id of config.skipped)
     await db.update(configVersions).set(touch({})).where(eq(configVersions.id, id));
 
+  // Terkunci: hanya `enc` yang diganti (isi teks biasa memang kosong, dijaga CHECK di server).
+  for (const row of lockedNotes.updated)
+    await db
+      .update(notes)
+      .set(touch({ enc: row.enc }))
+      .where(eq(notes.id, row.id));
+  for (const id of lockedNotes.skipped)
+    await db.update(notes).set(touch({})).where(eq(notes.id, id));
+  for (const row of lockedJournal.updated)
+    await db
+      .update(journalEntries)
+      .set(touch({ enc: row.enc }))
+      .where(eq(journalEntries.id, row.id));
+  for (const id of lockedJournal.skipped)
+    await db.update(journalEntries).set(touch({})).where(eq(journalEntries.id, id));
+
   return {
     reencrypted: items.updated.length,
     skipped: items.skipped.length,
@@ -133,6 +181,8 @@ export async function rekeyVaultRows(
     logSkipped: log.skipped.length,
     configReencrypted: config.updated.length,
     configSkipped: config.skipped.length,
+    lockedReencrypted: lockedNotes.updated.length + lockedJournal.updated.length,
+    lockedSkipped: lockedNotes.skipped.length + lockedJournal.skipped.length,
   };
 }
 
@@ -145,6 +195,7 @@ export function skippedMessage(r: RekeyResult): string | null {
   const parts: string[] = [];
   if (r.skipped > 0) parts.push(`${r.skipped} sandi`);
   if (r.configSkipped > 0) parts.push(`${r.configSkipped} versi konfigurasi`);
+  if (r.lockedSkipped > 0) parts.push(`${r.lockedSkipped} catatan/jurnal terkunci`);
   if (parts.length === 0) return null;
   return `${parts.join(' dan ')} lama tidak bisa dibuka dan dibiarkan apa adanya.`;
 }

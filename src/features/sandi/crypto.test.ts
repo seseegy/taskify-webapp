@@ -3,7 +3,11 @@ import {
   changePassword,
   createVault,
   decryptConfig,
+  decryptLocked,
   encryptConfig,
+  encryptLocked,
+  parseLockedPayload,
+  reencryptLocked,
   parseConfigPayload,
   reencryptConfigVersions,
   DEFAULT_ITERATIONS,
@@ -743,5 +747,95 @@ describe('label kunci pada ciphertext (penjaga rotasi di server)', () => {
       FAST,
     );
     expect(rec!.previousWrappedKey).toBe(v.record.wrapped_key);
+  });
+});
+
+describe('catatan & jurnal terkunci', () => {
+  const long = 'Hari ini 🌧️ — rapat **penting**\n- [ ] kirim laporan\n'.repeat(400);
+
+  it('bolak-balik: isi Markdown panjang + mood utuh; ciphertext berlabel & tanpa isi polos', async () => {
+    const v = await setup();
+    const enc = await encryptLocked(
+      v.dek,
+      USER,
+      'journal_entries',
+      'j1',
+      { content: long, mood: 4 },
+      REF,
+    );
+    expect(splitEnc(enc).ref).toBe(REF);
+    expect(enc).not.toContain('rapat');
+    expect(await decryptLocked(v.dek, USER, 'journal_entries', 'j1', enc)).toEqual({
+      content: long,
+      mood: 4,
+    });
+  });
+
+  it('terikat ke user, tabel, dan baris: dipindah ke catatan lain / ke jurnal / user lain → gagal', async () => {
+    const v = await setup();
+    const enc = await encryptLocked(
+      v.dek,
+      USER,
+      'notes',
+      'n1',
+      { content: 'rahasia', mood: null },
+      REF,
+    );
+    for (const [user, table, id] of [
+      [USER, 'notes', 'n2'],
+      [USER, 'journal_entries', 'n1'],
+      [OTHER_USER, 'notes', 'n1'],
+    ] as const)
+      await expect(decryptLocked(v.dek, user, table, id, enc)).rejects.toBeInstanceOf(SandiError);
+    // Juga tidak bisa dibuka sebagai item Sandi (domain AAD berbeda)
+    await expect(decryptItem(v.dek, USER, 'n1', enc)).rejects.toBeInstanceOf(SandiError);
+  });
+
+  it('kunci lain / data rusak → SandiError("corrupt")', async () => {
+    const a = await setup();
+    const b = await setup();
+    const enc = await encryptLocked(a.dek, USER, 'notes', 'n1', { content: 'x', mood: null }, REF);
+    await expect(decryptLocked(b.dek, USER, 'notes', 'n1', enc)).rejects.toMatchObject({
+      code: 'corrupt',
+    });
+    await expect(decryptLocked(a.dek, USER, 'notes', 'n1', `${REF}.%%%`)).rejects.toMatchObject({
+      code: 'corrupt',
+    });
+  });
+
+  it('payload dinormalkan: mood di luar 1–5 atau bukan bilangan bulat → null; field asing dibuang', () => {
+    expect(parseLockedPayload({ content: 'a', mood: 9 })).toEqual({ content: 'a', mood: null });
+    expect(parseLockedPayload({ content: 'a', mood: 2.5 })).toEqual({ content: 'a', mood: null });
+    expect(parseLockedPayload({ content: 7, mood: 3, title: 'x' })).toEqual({
+      content: '',
+      mood: 3,
+    });
+    expect(() => parseLockedPayload([])).toThrow(SandiError);
+  });
+
+  it('reencryptLocked: semua yang terbuka dienkripsi ulang ke DEK baru; yang tak terbuka dilewati', async () => {
+    const a = await setup();
+    const b = await setup();
+    const rows = [
+      {
+        id: 'n1',
+        enc: await encryptLocked(a.dek, USER, 'notes', 'n1', { content: 'satu', mood: null }, REF),
+      },
+      {
+        id: 'asing',
+        enc: await encryptLocked(b.dek, USER, 'notes', 'asing', { content: 'x', mood: null }, REF),
+      },
+    ];
+    const { updated, skipped } = await reencryptLocked(
+      rows,
+      a.dek,
+      b.dek,
+      USER,
+      'notes',
+      'fedcba9876543210',
+    );
+    expect(skipped).toEqual(['asing']);
+    expect(splitEnc(updated[0]!.enc).ref).toBe('fedcba9876543210');
+    expect((await decryptLocked(b.dek, USER, 'notes', 'n1', updated[0]!.enc)).content).toBe('satu');
   });
 });

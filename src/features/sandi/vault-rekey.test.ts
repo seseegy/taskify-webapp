@@ -10,6 +10,8 @@ import {
   decryptTotpLog,
   encryptConfig,
   encryptItem,
+  encryptLocked,
+  decryptLocked,
   encryptTotpLog,
   keyRef,
   MIN_ITERATIONS,
@@ -59,6 +61,14 @@ function setup() {
     CREATE TABLE config_versions (
       id TEXT PRIMARY KEY, user_id TEXT, created_at TEXT, updated_at TEXT,
       file_id TEXT, enc TEXT, v INTEGER
+    );
+    CREATE TABLE notes (
+      id TEXT PRIMARY KEY, user_id TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT,
+      note_date TEXT, title TEXT, content TEXT, is_pinned INTEGER, enc TEXT
+    );
+    CREATE TABLE journal_entries (
+      id TEXT PRIMARY KEY, user_id TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT,
+      entry_date TEXT, title TEXT, content TEXT, mood INTEGER, is_pinned INTEGER, enc TEXT
     );
   `);
   const db = drizzle(async (sql, params, method) => {
@@ -118,7 +128,41 @@ function setup() {
       enc: string;
       updated_at: string;
     };
-  return { db, insertKey, insertItem, insertLog, insertConfig, row, keyRow, logRow, configRow };
+  const insertNote = (id: string, v: { content?: string; enc?: string | null; deleted?: string }) =>
+    sqlite
+      .prepare(
+        `INSERT INTO notes VALUES (?, ?, '2026-10-01', '2026-10-01', ?, NULL, 'Judul', ?, 0, ?)`,
+      )
+      .run(id, USER, v.deleted ?? null, v.content ?? '', v.enc ?? null);
+  const noteRow = (id: string) =>
+    sqlite.prepare('SELECT * FROM notes WHERE id = ?').get(id) as {
+      enc: string | null;
+      content: string;
+      updated_at: string;
+    };
+  const insertJournal = (id: string, enc: string) =>
+    sqlite
+      .prepare(
+        `INSERT INTO journal_entries VALUES (?, ?, '2026-10-01', '2026-10-01', NULL, '2026-10-01', 'J', '', NULL, 0, ?)`,
+      )
+      .run(id, USER, enc);
+  const journalRow = (id: string) =>
+    sqlite.prepare('SELECT * FROM journal_entries WHERE id = ?').get(id) as { enc: string };
+  return {
+    db,
+    insertKey,
+    insertItem,
+    insertLog,
+    insertConfig,
+    insertNote,
+    insertJournal,
+    row,
+    keyRow,
+    logRow,
+    configRow,
+    noteRow,
+    journalRow,
+  };
 }
 
 const EMPTY_COUNTS = {
@@ -128,6 +172,8 @@ const EMPTY_COUNTS = {
   logSkipped: 0,
   configReencrypted: 0,
   configSkipped: 0,
+  lockedReencrypted: 0,
+  lockedSkipped: 0,
 };
 
 async function scenario() {
@@ -321,6 +367,92 @@ describe('rekeyVaultRows (SQLite sungguhan)', () => {
     expect([res.configReencrypted, res.configSkipped]).toEqual([0, 2]);
     expect(configRow('ver-asing').enc).toBe(foreignEnc);
     expect(configRow('ver-asing').updated_at).not.toBe('2026-10-01'); // disentuh, isi tetap
+  });
+
+  // -------------------------------------------------------------------------------------
+  // Catatan & jurnal TERKUNCI: terlewat saat rotasi = isinya hilang setelah ganti password.
+  // -------------------------------------------------------------------------------------
+  it('catatan & jurnal terkunci (termasuk di Sampah) dienkripsi ulang; yang tidak terkunci tidak disentuh', async () => {
+    const { db, v, insertNote, insertJournal, noteRow, journalRow } = await scenario();
+    insertNote('n1', {
+      enc: await encryptLocked(v.dek, USER, 'notes', 'n1', { content: 'rahasia', mood: null }, REF),
+    });
+    insertNote('n-sampah', {
+      deleted: '2026-10-02',
+      enc: await encryptLocked(
+        v.dek,
+        USER,
+        'notes',
+        'n-sampah',
+        { content: 'lama', mood: null },
+        REF,
+      ),
+    });
+    insertNote('n-biasa', { content: 'tidak terkunci' });
+    insertJournal(
+      'j1',
+      await encryptLocked(
+        v.dek,
+        USER,
+        'journal_entries',
+        'j1',
+        { content: 'curhat', mood: 2 },
+        REF,
+      ),
+    );
+
+    const next = (await changePassword(
+      v.record,
+      PASSWORD,
+      'password-baru-yang-panjang',
+      USER,
+      FAST,
+    )) as RewrittenVault;
+    const res = await rekeyVaultRows(db, USER, KEY_ID, next);
+    expect([res.lockedReencrypted, res.lockedSkipped]).toEqual([3, 0]);
+
+    const toRef = await keyRef(next.record.wrapped_key);
+    expect(splitEnc(noteRow('n1').enc!).ref).toBe(toRef);
+    expect(await decryptLocked(next.dek, USER, 'notes', 'n1', noteRow('n1').enc!)).toEqual({
+      content: 'rahasia',
+      mood: null,
+    });
+    expect(
+      (await decryptLocked(next.dek, USER, 'notes', 'n-sampah', noteRow('n-sampah').enc!)).content,
+    ).toBe('lama');
+    expect(
+      await decryptLocked(next.dek, USER, 'journal_entries', 'j1', journalRow('j1').enc),
+    ).toEqual({
+      content: 'curhat',
+      mood: 2,
+    });
+    await expect(decryptLocked(v.dek, USER, 'notes', 'n1', noteRow('n1').enc!)).rejects.toThrow();
+    // Tidak terkunci: tidak ikut transaksi rotasi sama sekali
+    expect(noteRow('n-biasa')).toMatchObject({
+      enc: null,
+      content: 'tidak terkunci',
+      updated_at: '2026-10-01',
+    });
+  });
+
+  it('catatan terkunci yang tak terbaca dibiarkan apa adanya tetapi disentuh (server tahu sudah dipertimbangkan)', async () => {
+    const { db, v, insertNote, noteRow } = await scenario();
+    const foreign = await createVault('lain-lain-lain-lain', USER, FAST);
+    const foreignEnc = await encryptLocked(
+      foreign.dek,
+      USER,
+      'notes',
+      'n-asing',
+      { content: 'x', mood: null },
+      REF,
+    );
+    insertNote('n-asing', { enc: foreignEnc });
+    const next = (await rotateRecoveryKey(v.record, PASSWORD, USER, FAST)) as RewrittenVault;
+    const res = await rekeyVaultRows(db, USER, KEY_ID, next);
+    expect([res.lockedReencrypted, res.lockedSkipped]).toEqual([0, 1]);
+    expect(noteRow('n-asing').enc).toBe(foreignEnc);
+    expect(noteRow('n-asing').updated_at).not.toBe('2026-10-01');
+    expect(skippedMessage(res)).toMatch(/1 catatan\/jurnal terkunci/);
   });
 
   // -------------------------------------------------------------------------------------

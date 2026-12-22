@@ -7,6 +7,8 @@ import { SaveIndicator, type SaveState } from '@/components/ui/SaveIndicator';
 import { toast } from '@/components/ui/toast-store';
 import type { Note } from '@/db/schema';
 import { LinksPanel } from '@/features/links/LinksPanel';
+import { LockToggle } from '@/features/sandi/components/LockToggle';
+import { clearUnsavedLocked, stashUnsavedLocked, useLockedActions } from '@/features/sandi/locked';
 import { TagPicker } from '@/features/tags/TagPicker';
 import { formatLocalDate, type LocalDate } from '@/lib/date';
 import { wordCount } from '@/lib/markdown';
@@ -20,6 +22,11 @@ interface Props {
   draftDate: LocalDate | null;
   onCreated: (id: string) => void;
   onBack: () => void;
+  /**
+   * Catatan TERKUNCI yang sudah dibuka di `VaultGate`: DEK untuk menyimpan isi terenkripsi, dan isi
+   * hasil dekripsi sebagai nilai awal (kolom `content` baris terkunci selalu kosong).
+   */
+  locked?: { dek: CryptoKey; content: string; restored?: boolean };
 }
 
 const DEBOUNCE_MS = 700;
@@ -32,11 +39,13 @@ const DEBOUNCE_MS = 700;
  * - Jika simpan gagal, perubahan dikembalikan ke antrean (tidak hilang) dan bisa dicoba lagi.
  * State lokal adalah sumber kebenaran selama mengedit (data sync tidak menimpa ketikan).
  */
-export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
+export function NoteEditor({ note, draftDate, onCreated, onBack, locked }: Props) {
   const actions = useNoteActions();
+  const lockedActions = useLockedActions('notes');
   const today = useToday();
   const [title, setTitle] = useState(note?.title ?? '');
-  const [content, setContent] = useState(note?.content ?? '');
+  const [content, setContent] = useState(locked?.content ?? note?.content ?? '');
+  const lockedDek = locked?.dek ?? null;
   const [date, setDate] = useState<LocalDate | null>(note ? note.note_date : draftDate);
   const [pinned, setPinned] = useState(note?.is_pinned === 1);
   const [state, setState] = useState<SaveState>(note ? 'saved' : 'idle');
@@ -47,6 +56,8 @@ export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
   const latestRef = useRef({ title, content, date, pinned });
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chainRef = useRef<Promise<void>>(Promise.resolve());
+  /** Ciphertext yang menjadi dasar isi editor (dibuka / disimpan terakhir) — dasar ketikan tertunda. */
+  const lastEncRef = useRef<string | null>(note?.enc ?? null);
   const onCreatedRef = useRef(onCreated);
   const mountedRef = useRef(true);
 
@@ -91,6 +102,16 @@ export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
             });
             setSavedId(idRef.current);
             onCreatedRef.current(idRef.current);
+          } else if (lockedDek && patch.content !== undefined) {
+            // Terkunci: isi HANYA ditulis sebagai ciphertext; judul/tanggal/pin tetap biasa dan
+            // ditulis LEBIH DULU, supaya isi yang gagal (brankas keburu terkunci) tidak menyeretnya.
+            const { content: text, ...rest } = patch;
+            if (Object.keys(rest).length) await actions.update(idRef.current, rest);
+            lastEncRef.current = await lockedActions.save(lockedDek, idRef.current, {
+              content: text,
+              mood: null,
+            });
+            clearUnsavedLocked('notes', idRef.current);
           } else {
             await actions.update(idRef.current, patch);
           }
@@ -100,6 +121,25 @@ export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
           pendingRef.current = { ...patch, ...pendingRef.current };
           setState('error');
           console.error('[catatan] gagal menyimpan', err);
+          // Terkunci & brankas keburu dikunci: simpan ketikan di memori tab, dikembalikan saat dibuka.
+          if (lockedDek && idRef.current && patch.content !== undefined) {
+            stashUnsavedLocked(
+              'notes',
+              idRef.current,
+              { content: latestRef.current.content, mood: null },
+              lastEncRef.current,
+            );
+            if (!mountedRef.current) {
+              toast(
+                'Perubahan catatan terkunci belum tersimpan. Buka brankas Sandi lalu buka catatan ini lagi untuk menyimpannya.',
+                {
+                  tone: 'danger',
+                  duration: 10_000,
+                },
+              );
+              return;
+            }
+          }
           // Editor sudah ditutup → indikator tidak terlihat, beri tahu lewat toast.
           if (!mountedRef.current) {
             toast('Gagal menyimpan catatan', {
@@ -112,8 +152,37 @@ export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
       });
       return chainRef.current;
     },
-    [actions],
+    [actions, lockedActions, lockedDek],
   );
+
+  // Ketikan yang dikembalikan setelah brankas sempat terkunci → simpan sekali saat editor terbuka.
+  const restoreRef = useRef(locked?.restored === true);
+  useEffect(() => {
+    if (!restoreRef.current) return;
+    restoreRef.current = false;
+    pendingRef.current = { ...pendingRef.current, content: latestRef.current.content };
+    void flush();
+  }, [flush]);
+
+  /** Selama mengunci / melepas kunci, ketikan baru ditahan (tidak boleh jatuh ke format lain). */
+  const switchingRef = useRef(false);
+  const switching = async (run: () => Promise<void>) => {
+    switchingRef.current = true;
+    try {
+      await run();
+    } catch (err) {
+      switchingRef.current = false;
+      throw err;
+    }
+    // Berhasil: editor ini segera diganti (baris kini terkunci / tidak terkunci). Sampai saat itu
+    // ketikan tetap ditahan, dan isi tertunda dibuang — isinya sudah ikut tersimpan saat
+    // mengunci/melepas kunci; menyimpannya lagi lewat editor lama akan memakai format yang salah.
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    const pending = { ...pendingRef.current };
+    delete pending.content;
+    pendingRef.current = pending;
+  };
 
   const queue = (patch: NotePatch, immediate = false) => {
     pendingRef.current = { ...pendingRef.current, ...patch };
@@ -207,6 +276,30 @@ export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
           {pinned ? <PinOff /> : <Pin />}
         </Button>
         {savedId && !removed && (
+          <LockToggle
+            locked={lockedDek !== null}
+            noun="catatan"
+            onLock={(dek) =>
+              switching(async () => {
+                await flush();
+                await lockedActions.lock(dek, savedId, {
+                  content: latestRef.current.content,
+                  mood: null,
+                });
+              })
+            }
+            onUnlock={() =>
+              switching(async () => {
+                await flush();
+                await lockedActions.unlock(savedId, {
+                  content: latestRef.current.content,
+                  mood: null,
+                });
+              })
+            }
+          />
+        )}
+        {savedId && !removed && (
           <Button
             size="icon"
             variant="ghost"
@@ -254,6 +347,7 @@ export function NoteEditor({ note, draftDate, onCreated, onBack }: Props) {
           'Tulis apa saja…\n\nMendukung Markdown: **tebal**, _miring_, - daftar, - [ ] checklist'
         }
         onChange={(v) => {
+          if (switchingRef.current) return;
           setContent(v);
           queue({ content: v });
         }}

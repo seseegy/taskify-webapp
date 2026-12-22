@@ -32,7 +32,7 @@ const SQL = `
   SELECT 'task' AS type, id, title, due_date AS subtitle, deleted_at FROM tasks
    WHERE deleted_at IS NOT NULL AND parent_id IS NULL
   UNION ALL
-  SELECT 'journal_entry', id, COALESCE(NULLIF(title, ''), substr(content, 1, 80), 'Jurnal'), entry_date, deleted_at
+  SELECT 'journal_entry', id, COALESCE(NULLIF(title, ''), NULLIF(substr(content, 1, 80), ''), 'Jurnal'), entry_date, deleted_at
     FROM journal_entries WHERE deleted_at IS NOT NULL
   UNION ALL
   SELECT 'note', id, COALESCE(NULLIF(title, ''), NULLIF(substr(content, 1, 80), ''), 'Catatan'), note_date, deleted_at

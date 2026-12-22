@@ -10,6 +10,9 @@ import { formatLocalDate, type LocalDate } from '@/lib/date';
 import { wordCount } from '@/lib/markdown';
 import { AttachmentList } from '@/features/attachments/AttachmentList';
 import { LinksPanel } from '@/features/links/LinksPanel';
+import { LockToggle } from '@/features/sandi/components/LockToggle';
+import type { LockedPayload } from '@/features/sandi/crypto';
+import { clearUnsavedLocked, stashUnsavedLocked, useLockedActions } from '@/features/sandi/locked';
 import { TagPicker } from '@/features/tags/TagPicker';
 import { useJournalActions, type JournalPatch } from '../journal-actions';
 import { MoodPicker } from './MoodPicker';
@@ -23,6 +26,11 @@ interface Props {
   draftContent?: string;
   onCreated: (id: string) => void;
   onBack: () => void;
+  /**
+   * Entri TERKUNCI yang sudah dibuka di `VaultGate`: DEK untuk menyimpan, dan isi + mood hasil
+   * dekripsi sebagai nilai awal (kolom teks biasa baris terkunci selalu kosong).
+   */
+  locked?: { dek: CryptoKey; payload: LockedPayload; restored?: boolean };
 }
 
 const DEBOUNCE_MS = 700;
@@ -50,11 +58,24 @@ export function JournalEditor({
   draftContent,
   onCreated,
   onBack,
+  locked,
 }: Props) {
   const actions = useJournalActions();
+  const lockedActions = useLockedActions('journal_entries');
   const [title, setTitle] = useState(entry?.title ?? draftTitle ?? '');
-  const [content, setContent] = useState(entry?.content ?? draftContent ?? '');
-  const [mood, setMood] = useState<number | null>(entry?.mood ?? null);
+  const [content, setContent] = useState(
+    locked?.payload.content ?? entry?.content ?? draftContent ?? '',
+  );
+  const [mood, setMood] = useState<number | null>(
+    locked ? locked.payload.mood : (entry?.mood ?? null),
+  );
+  const lockedDek = locked?.dek ?? null;
+  /**
+   * Isi + mood TERAKHIR yang dienkripsi. Ciphertext selalu memuat keduanya, jadi perubahan salah
+   * satunya digabung dengan nilai ini — bukan dengan `latestRef`, yang baru diperbarui setelah
+   * render (ganti mood menyimpan seketika, sebelum render itu).
+   */
+  const lockedRef = useRef<LockedPayload>(locked?.payload ?? { content: '', mood: null });
   const [date, setDate] = useState<LocalDate>(entry?.entry_date ?? draftDate);
   const [pinned, setPinned] = useState(entry?.is_pinned === 1);
   const [state, setState] = useState<SaveState>(entry ? 'saved' : 'idle');
@@ -66,6 +87,8 @@ export function JournalEditor({
   const latestRef = useRef({ title, content, mood, date, pinned });
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chainRef = useRef<Promise<void>>(Promise.resolve());
+  /** Ciphertext yang menjadi dasar isi editor (dibuka / disimpan terakhir) — dasar ketikan tertunda. */
+  const lastEncRef = useRef<string | null>(entry?.enc ?? null);
   const onCreatedRef = useRef(onCreated);
   const mountedRef = useRef(true);
 
@@ -111,6 +134,18 @@ export function JournalEditor({
             });
             setSavedId(idRef.current);
             onCreatedRef.current(idRef.current);
+          } else if (lockedDek && ('content' in patch || 'mood' in patch)) {
+            // Terkunci: isi & mood HANYA ditulis sebagai ciphertext; judul/tanggal/pin biasa dan
+            // ditulis LEBIH DULU, supaya isi yang gagal (brankas keburu terkunci) tidak menyeretnya.
+            const { content: text, mood: m, ...rest } = patch;
+            const next: LockedPayload = {
+              content: text ?? lockedRef.current.content,
+              mood: 'mood' in patch ? (m ?? null) : lockedRef.current.mood,
+            };
+            if (Object.keys(rest).length) await actions.update(idRef.current, rest);
+            lastEncRef.current = await lockedActions.save(lockedDek, idRef.current, next);
+            lockedRef.current = next;
+            clearUnsavedLocked('journal_entries', idRef.current);
           } else {
             await actions.update(idRef.current, patch);
           }
@@ -120,6 +155,25 @@ export function JournalEditor({
           pendingRef.current = { ...patch, ...pendingRef.current };
           setState('error');
           console.error('[jurnal] gagal menyimpan', err);
+          // Terkunci & brankas keburu dikunci: simpan ketikan di memori tab, dikembalikan saat dibuka.
+          if (lockedDek && idRef.current && ('content' in patch || 'mood' in patch)) {
+            stashUnsavedLocked(
+              'journal_entries',
+              idRef.current,
+              { content: latestRef.current.content, mood: latestRef.current.mood },
+              lastEncRef.current,
+            );
+            if (!mountedRef.current) {
+              toast(
+                'Perubahan jurnal terkunci belum tersimpan. Buka brankas Sandi lalu buka entri ini lagi untuk menyimpannya.',
+                {
+                  tone: 'danger',
+                  duration: 10_000,
+                },
+              );
+              return;
+            }
+          }
           // Editor sudah ditutup → indikator tidak terlihat, beri tahu lewat toast.
           if (!mountedRef.current) {
             toast('Gagal menyimpan catatan jurnal', {
@@ -132,8 +186,39 @@ export function JournalEditor({
       });
       return chainRef.current;
     },
-    [actions],
+    [actions, lockedActions, lockedDek],
   );
+
+  // Ketikan yang dikembalikan setelah brankas sempat terkunci → simpan sekali saat editor terbuka.
+  const restoreRef = useRef(locked?.restored === true);
+  useEffect(() => {
+    if (!restoreRef.current) return;
+    restoreRef.current = false;
+    const { content: c, mood: m } = latestRef.current;
+    pendingRef.current = { ...pendingRef.current, content: c, mood: m };
+    void flush();
+  }, [flush]);
+
+  /** Selama mengunci / melepas kunci, ketikan & mood baru ditahan (tidak boleh jatuh ke format lain). */
+  const switchingRef = useRef(false);
+  const switching = async (run: () => Promise<void>) => {
+    switchingRef.current = true;
+    try {
+      await run();
+    } catch (err) {
+      switchingRef.current = false;
+      throw err;
+    }
+    // Berhasil: editor ini segera diganti (baris kini terkunci / tidak terkunci). Sampai saat itu
+    // ketikan & mood tetap ditahan, dan isi/mood tertunda dibuang — keduanya sudah ikut tersimpan
+    // saat mengunci/melepas kunci; menyimpannya lagi lewat editor lama memakai format yang salah.
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    const pending = { ...pendingRef.current };
+    delete pending.content;
+    delete pending.mood;
+    pendingRef.current = pending;
+  };
 
   const queue = (patch: JournalPatch, immediate = false) => {
     pendingRef.current = { ...pendingRef.current, ...patch };
@@ -204,6 +289,26 @@ export function JournalEditor({
           {pinned ? <PinOff /> : <Pin />}
         </Button>
         {savedId && !removed && (
+          <LockToggle
+            locked={lockedDek !== null}
+            noun="entri jurnal"
+            onLock={(dek) =>
+              switching(async () => {
+                await flush();
+                const { content: c, mood: m } = latestRef.current;
+                await lockedActions.lock(dek, savedId, { content: c, mood: m });
+              })
+            }
+            onUnlock={() =>
+              switching(async () => {
+                await flush();
+                const { content: c, mood: m } = latestRef.current;
+                await lockedActions.unlock(savedId, { content: c, mood: m });
+              })
+            }
+          />
+        )}
+        {savedId && !removed && (
           <Button
             size="icon"
             variant="ghost"
@@ -245,6 +350,7 @@ export function JournalEditor({
         <MoodPicker
           value={mood}
           onChange={(m) => {
+            if (switchingRef.current) return;
             setMood(m);
             queue({ mood: m }, true);
           }}
@@ -257,6 +363,7 @@ export function JournalEditor({
         value={content}
         placeholder={`${prompt}\n\nMendukung Markdown: **tebal**, _miring_, - daftar, - [ ] checklist`}
         onChange={(v) => {
+          if (switchingRef.current) return;
           setContent(v);
           queue({ content: v });
         }}

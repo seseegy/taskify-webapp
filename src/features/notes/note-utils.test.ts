@@ -124,3 +124,15 @@ describe('notesToMarkdown', () => {
     expect(notesToMarkdown([])).toBe('');
   });
 });
+
+describe('notesToMarkdown · terkunci', () => {
+  it('catatan terkunci diekspor sebagai penanda, bukan isi kosong', () => {
+    const md = notesToMarkdown([
+      { note_date: null, title: 'Rahasia', content: '', enc: '0123456789abcdef.AAAA' },
+      { note_date: null, title: 'Biasa', content: 'isi', enc: null },
+    ]);
+    expect(md).toContain('## Rahasia\n\n_(isi terkunci dengan Sandi)_');
+    expect(md).toContain('## Biasa\n\nisi');
+    expect(md).not.toContain('AAAA');
+  });
+});

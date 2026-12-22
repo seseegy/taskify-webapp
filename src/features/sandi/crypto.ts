@@ -208,6 +208,12 @@ const aadTotpLog = (userId: string, rowId: string) =>
  */
 const aadConfig = (userId: string, fileId: string, versionId: string) =>
   `taskify-sandi/config/v1/${userId}/${fileId}/${versionId}`;
+/**
+ * Catatan / entri jurnal TERKUNCI. Mengikat ke TABEL dan barisnya: isi catatan tidak bisa dipindah
+ * ke catatan lain, ke entri jurnal, atau ke data Sandi (domain `locked` terpisah).
+ */
+const aadLocked = (userId: string, table: LockedTable, rowId: string) =>
+  `taskify-sandi/locked/v1/${userId}/${table}/${rowId}`;
 
 /** DEK polos hanya sesaat di memori: dipakai membungkus/mengimpor, lalu dinolkan. */
 async function importDek(raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
@@ -732,5 +738,87 @@ export async function reencryptConfigVersions(
     rows,
     (id, enc) => decryptConfig(from, userId, fileOf(id), id, enc),
     (id, payload) => encryptConfig(to, userId, fileOf(id), id, payload, toRef),
+  );
+}
+
+// ----------------------------------------------------------------------------- catatan & jurnal terkunci
+/** Tabel yang barisnya bisa dikunci (kolom `enc`, lihat migrasi …_locked_notes.sql). */
+export type LockedTable = 'notes' | 'journal_entries';
+
+/**
+ * Isi catatan/entri jurnal yang dikunci. Judul, tanggal, tag, dan lampiran TIDAK ikut (tetap teks
+ * biasa, seperti nama berkas konfigurasi). `mood` hanya untuk jurnal; catatan selalu null.
+ */
+export interface LockedPayload {
+  content: string;
+  mood: number | null;
+}
+
+export function parseLockedPayload(value: unknown): LockedPayload {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new SandiError('corrupt', 'Isi terkunci tidak valid.');
+  const o = value as Record<string, unknown>;
+  const mood = o.mood;
+  return {
+    content: str(o.content),
+    mood:
+      typeof mood === 'number' && Number.isInteger(mood) && mood >= 1 && mood <= 5 ? mood : null,
+  };
+}
+
+/** Hasil: `<label kunci>.<base64(IV ‖ ciphertext)>` untuk kolom `notes.enc` / `journal_entries.enc`. */
+export async function encryptLocked(
+  dek: CryptoKey,
+  userId: string,
+  table: LockedTable,
+  rowId: string,
+  payload: LockedPayload,
+  ref: string,
+): Promise<string> {
+  const plain = te.encode(JSON.stringify({ content: payload.content, mood: payload.mood }));
+  return frame(ref, await seal(dek, pad(plain), aadLocked(userId, table, rowId)));
+}
+
+/** Melempar SandiError('corrupt') bila dibuat dengan kunci lain, diubah, atau dipindah baris/tabel. */
+export async function decryptLocked(
+  dek: CryptoKey,
+  userId: string,
+  table: LockedTable,
+  rowId: string,
+  enc: string,
+): Promise<LockedPayload> {
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    bytes = fromB64(splitEnc(enc).body);
+  } catch {
+    throw new SandiError('corrupt', 'Data terkunci rusak.');
+  }
+  const padded = await open(dek, bytes, aadLocked(userId, table, rowId));
+  const plain = padded && unpad(padded);
+  if (!plain) throw new SandiError('corrupt', 'Isi terkunci tidak bisa dibuka dengan kunci ini.');
+  try {
+    return parseLockedPayload(JSON.parse(td.decode(plain)));
+  } catch (e) {
+    if (e instanceof SandiError) throw e;
+    throw new SandiError('corrupt', 'Isi terkunci tidak valid.');
+  }
+}
+
+/**
+ * Seperti `reencryptItems`, untuk catatan/entri jurnal terkunci satu tabel. WAJIB dipanggil saat
+ * kunci brankas dirotasi; tanpa itu isinya tidak bisa dibuka lagi setelah ganti master password.
+ */
+export async function reencryptLocked(
+  rows: EncryptedRow[],
+  from: CryptoKey,
+  to: CryptoKey,
+  userId: string,
+  table: LockedTable,
+  toRef: string,
+): Promise<{ updated: EncryptedRow[]; skipped: string[] }> {
+  return reencryptRows(
+    rows,
+    (id, enc) => decryptLocked(from, userId, table, id, enc),
+    (id, payload) => encryptLocked(to, userId, table, id, payload, toRef),
   );
 }
