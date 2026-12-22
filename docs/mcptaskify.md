@@ -4,7 +4,7 @@ Agen AI (Claude Code, Claude, Cursor, dan lainnya) bisa membaca dan mengisi Task
 [Model Context Protocol](https://modelcontextprotocol.io). Contoh: "apa tugasku hari ini?", "catat makan
 siang 25 ribu", "simpan zip ini ke project Taskify sebagai v1.2.0".
 
-**Status:** rencana, belum ada kode. Disusun 23 Desember 2026 dari kode `main` kedua repo.
+**Status:** tahap 0 selesai ([hasil](#tahap-0-uji-coba-teknis-tanpa-rilis)); tahap 1 belum dimulai. Disusun 23 Desember 2026 dari kode `main` kedua repo.
 
 Daftar isi: [1 Tujuan](#1-tujuan-dan-batas) · [2 Keputusan](#2-keputusan-utama) · [3 Arsitektur](#3-arsitektur) ·
 [4 Izin](#4-izin) · [5 Database](#5-database) · [6 Server](#6-server-mcp) · [7 Alat](#7-daftar-alat) ·
@@ -42,15 +42,15 @@ tag, dan tautan antar item.
 
 ## 2. Keputusan utama
 
-| #   | Keputusan      | Pilihan                                                                        | Alasan singkat                                                           |
-| --- | -------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| K1  | Tempat server  | Supabase Edge Function `mcp`                                                   | Tidak ada server baru; data dan rahasia R2 sudah di sana                 |
-| K2  | Cara masuk     | Token akses buatan Taskify di header `Authorization`                           | Izin per bagian, bisa dicabut, didukung Claude dan Claude Code           |
-| K3  | Akses database | Koneksi Postgres, lalu berpindah ke role `authenticated` dengan klaim pengguna | RLS tetap berlaku; kesalahan kode tidak membuka data orang lain          |
-| K4  | Penegakan izin | Di server **dan** di database (policy restrictive)                             | Alat yang salah tulis tetap ditolak database                             |
-| K5  | Transport      | Streamable HTTP tanpa sesi, balasan JSON                                       | Edge Function tidak menyimpan keadaan antar permintaan                   |
-| K6  | Berkas         | Tautan unggah/unduh sementara, isi tidak lewat MCP                             | Zip bisa 100 MB; hasil alat dibatasi sekitar 25.000 token di Claude Code |
-| K7  | Pembatalan     | Salinan "sebelum" untuk setiap perubahan                                       | Tanpa ini, catatan yang ditimpa agen hilang                              |
+| #   | Keputusan      | Pilihan                                                                                                                      | Alasan singkat                                                           |
+| --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| K1  | Tempat server  | Supabase Edge Function `mcp`                                                                                                 | Tidak ada server baru; data dan rahasia R2 sudah di sana                 |
+| K2  | Cara masuk     | Token akses buatan Taskify di header `Authorization`                                                                         | Izin per bagian, bisa dicabut, didukung Claude dan Claude Code           |
+| K3  | Akses database | Koneksi Postgres yang **bawaannya role `anon`**, lalu berpindah ke `authenticated` dengan klaim pengguna di setiap transaksi | RLS tetap berlaku; kueri yang lupa berganti role ditolak, bukan lolos    |
+| K4  | Penegakan izin | Di server **dan** di database (policy restrictive)                                                                           | Alat yang salah tulis tetap ditolak database                             |
+| K5  | Transport      | Streamable HTTP tanpa sesi, balasan JSON                                                                                     | Edge Function tidak menyimpan keadaan antar permintaan                   |
+| K6  | Berkas         | Tautan unggah/unduh sementara, isi tidak lewat MCP                                                                           | Zip bisa 100 MB; hasil alat dibatasi sekitar 25.000 token di Claude Code |
+| K7  | Pembatalan     | Salinan "sebelum" untuk setiap perubahan                                                                                     | Tanpa ini, catatan yang ditimpa agen hilang                              |
 
 **Kenapa bukan OAuth Supabase sekarang?** OAuth 2.1 Supabase masih beta. Scope-nya hanya mengatur data profil,
 bukan tabel, jadi tokennya bisa dipakai langsung ke Data API melewati server MCP. Contoh tokennya juga
@@ -244,9 +244,10 @@ create policy agent_delete on public.notes as restrictive for delete to authenti
 
 ### 6.1 Protokol
 
-- Satu alamat: `https://<project>.supabase.co/functions/v1/mcp`, `verify_jwt = false`.
-- Mendukung revisi 2026-07-28 dan versi sebelumnya yang masih dipakai klien. Versi SDK dikunci setelah uji
-  coba tahap 0; contoh resmi Supabase masih memakai SDK untuk revisi 2025-11-25.
+- Satu alamat: `https://<project>.supabase.co/functions/v1/mcp?forceFunctionRegion=ap-northeast-2`,
+  `verify_jwt = false`.
+- `@modelcontextprotocol/server` 2.6 (`createMcpHandler`, `responseMode: 'json'`) melayani revisi 2026-07-28 dan
+  versi 2025 sekaligus. Versinya dikunci persis. Klien versi 2025 menerima balasan berbentuk SSE.
 - `POST` saja. `GET` dan `DELETE` dibalas `405`. Notifikasi dibalas `202`. Tanpa id sesi.
 - `Origin` yang tidak dikenal dibalas `403`; permintaan tanpa `Origin` (agen di server) diterima.
 - Badan permintaan maksimal 512 KB.
@@ -258,15 +259,20 @@ create policy agent_delete on public.notes as restrictive for delete to authenti
    semua sebab.
 3. Batas laju. Lewat → `429` dengan `Retry-After`.
 4. `tools/list`: hanya alat yang diizinkan. `tools/call`: periksa izin dan argumen.
-5. Buka transaksi:
-   ```sql
-   begin;
-   select set_config('request.jwt.claims', $1, true);  -- {sub, role, aal:'aal2', agent, agent_scopes}
-   set local role authenticated;
-   set local statement_timeout = '8s';
-   -- kueri alat
-   commit;
+5. Buka transaksi lewat **satu** pembantu, `asAgent(token, run)`:
+   ```ts
+   // Role bawaan koneksi = anon, yang tidak punya hak ke tabel mana pun.
+   const sql = postgres(url, { max: 3, prepare: false, connection: { role: 'anon' } });
+
+   sql.begin(async (tx) => {
+     const ready = tx`select set_config('request.jwt.claims', ${claims}, true),
+       set_config('statement_timeout', '8s', true), set_config('role', 'authenticated', true)`;
+     ready.execute(); // WAJIB: kueri `postgres` baru terkirim saat ditunggu
+     const [, out] = await Promise.all([ready, run(tx)]);
+     return out;
+   });
    ```
+   Klaimnya: `sub`, `role`, `aal: 'aal2'`, `agent`, `agent_scopes`. Alat tidak pernah menerima `sql` langsung.
 6. Tulis `agent_changes` di transaksi yang sama dengan perubahannya, lalu `agent_calls` setelah selesai.
 
 `aal2` di sini sah karena token hanya bisa dibuat dari sesi `aal2`.
@@ -534,6 +540,7 @@ yang sudah dibuatnya tetap ada."
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Database**       | Setiap tabel punya policy agen; agen A tidak melihat pengguna B; tiap izin membuka tabelnya saja; `delete` selalu ditolak; baris terkunci tidak terlihat; klien biasa tidak berubah |
 | **Murni**          | Token, izin, tugas berulang, tanggal WIB, pencocokan nama                                                                                                                           |
+| **Koneksi**        | Kueri tanpa atau sebelum ganti role ditolak `42501`; klaim tidak terbawa antar permintaan                                                                                           |
 | **Alat**           | Setiap alat: berhasil, tanpa izin, argumen salah, tidak ditemukan, bentrok, permintaan ulang                                                                                        |
 | **Protokol**       | `401`, `403`, `405`, `429`, versi lama dan baru, notifikasi, `outputSchema` cocok dengan hasil                                                                                      |
 | **UI**             | Alur buat token, tampil sekali, cabut, semua keadaan khusus, terang dan gelap                                                                                                       |
@@ -550,12 +557,35 @@ Setiap tahap selesai sendiri, punya PR sendiri, dan aman dihentikan di mana saja
 
 ### Tahap 0: Uji coba teknis (tanpa rilis)
 
-- [ ] `set local role authenticated` dengan klaim berjalan lewat `SUPABASE_DB_URL`, dan `mfa_satisfied()` lolos
-- [ ] SDK MCP berjalan di Edge Function dan diterima Claude Code serta Claude
-- [ ] Jumlah koneksi aman saat banyak panggilan bersamaan
+**Selesai 23 Desember 2026**, dengan fungsi sementara di project Supabase asli. Uji tulisnya dibatalkan
+(`rollback`), jadi tidak ada data yang berubah.
 
-**Lanjut bila** ketiganya terbukti. Bila pergantian role gagal, akses diganti fungsi SQL per alat yang menerima
-`user_id` dari token (pola `temp_file_*`).
+- [x] Pergantian role lewat `SUPABASE_DB_URL` berjalan dan `mfa_satisfied()` lolos
+- [x] SDK berjalan di Edge Function dan diterima Claude Code
+- [x] Jumlah koneksi aman saat banyak panggilan bersamaan
+- [ ] Claude di web, desktop, dan HP: butuh akunmu, dicoba di awal tahap 1
+
+| Uji                                 | Hasil                                                 |
+| ----------------------------------- | ----------------------------------------------------- |
+| Pemilik / orang asing / sesi `aal1` | Semua barisnya / 0 baris / 0 baris                    |
+| Menulis atas nama orang lain        | Ditolak `42501`                                       |
+| Klaim setelah transaksi selesai     | Kosong, tidak terbawa ke permintaan berikutnya        |
+| Protokol 2025-11-25 dan 2026-07-28  | Keduanya jalan dari satu handler                      |
+| Claude Code 2.1                     | Tersambung; token salah ditolak dengan pesan jelas    |
+| 40 panggilan bersamaan              | 0 gagal, terlama 1,9 detik, puncak 32 dari 60 koneksi |
+
+**Tiga pelajaran yang mengubah rancangan**
+
+1. **Koneksi harus gagal dengan aman.** Percobaan pertama yang dipercepat ternyata menjalankan kueri sebagai
+   `postgres`, melewati RLS, karena pustakanya menunda pengiriman perintah ganti role. Dengan role bawaan
+   `anon`, kesalahan yang sama ditolak database. Ini wajib punya tes regresi.
+2. **Wilayah menentukan kecepatan.** Database ada di Seoul, tetapi fungsi berjalan di dekat pemanggil, dan
+   Claude memanggil dari Amerika. Satu alat butuh sekitar 1 detik dari sana, dan hanya sekitar 0,2 detik dengan
+   `?forceFunctionRegion=ap-northeast-2`. Alamat yang diberikan ke pengguna selalu memuat parameter itu.
+3. **Pakai SDK v2**, `@modelcontextprotocol/server` 2.6 dengan `createMcpHandler`. SDK v1 berhenti di revisi
+   2025-11-25.
+
+Panggilan pertama setelah lama diam butuh 2 sampai 5 detik karena fungsinya baru dinyalakan.
 
 ### Tahap 1: Fondasi, Tugas, dan Catatan
 
@@ -623,8 +653,6 @@ Function. Biayanya mengikuti kuota Edge Function, database, dan R2 yang sudah di
 
 | Hal                                                                 | Dampak                                   | Rencana                                                              |
 | ------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------- |
-| Pergantian role dari Edge Function belum dibuktikan                 | Mengubah K3                              | Tahap 0                                                              |
-| SDK untuk revisi MCP terbaru belum dicek                            | Klien tertentu gagal tersambung          | Tahap 0, dukung versi lama                                           |
 | Header token di Claude: dokumentasi saling berbeda soal status beta | Mungkin berbeda per perangkat            | Coba di web, desktop, dan HP                                         |
 | ChatGPT belum diperiksa                                             | Mungkin butuh OAuth                      | Jangan dijanjikan sampai diuji                                       |
 | Perhitungan kebiasaan hanya ada di APK                              | Sebagian metrik sulit dihitung di server | Tahap 3 mulai dari nilai tersimpan dan yang manual                   |
@@ -635,7 +663,7 @@ Function. Biayanya mengikuti kuota Edge Function, database, dan R2 yang sudah di
 
 ## 15. Yang perlu kamu putuskan
 
-Bila tidak ada keberatan, rekomendasinya yang dipakai.
+**Disetujui 23 Desember 2026** sesuai rekomendasi.
 
 | #   | Pertanyaan                                             | Rekomendasi            |
 | --- | ------------------------------------------------------ | ---------------------- |
@@ -643,7 +671,6 @@ Bila tidak ada keberatan, rekomendasinya yang dipakai.
 | 2   | Simpan salinan "sebelum" selama 7 hari untuk Urungkan? | Ya                     |
 | 3   | Sembunyikan judul catatan terkunci dari agen?          | Ya                     |
 | 4   | Agen boleh memindahkan ke Sampah?                      | Tidak di versi pertama |
-| 5   | Mulai dari mana                                        | Tahap 0, lalu tahap 1  |
 
 ---
 
