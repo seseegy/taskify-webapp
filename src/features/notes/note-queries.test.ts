@@ -242,15 +242,18 @@ describe('indeks pencarian global (setupSearchIndex) untuk catatan', () => {
       },
     };
     // Tulisan lokal PowerSync (view → INSTEAD OF trigger) berupa INSERT lalu UPDATE pada
-    // ps_data__*. UPSERT di sini menjalankan jalur UPDATE yang sama. Sengaja BUKAN
-    // `INSERT OR REPLACE`: itu jalur sync dari server dan pemicu DELETE tidak ikut berjalan
-    // di SQLite bawaan (lihat catatan di laporan; berlaku untuk semua modul, bukan hanya Catatan).
+    // ps_data__*. UPSERT di sini menjalankan jalur UPDATE yang sama; jalur sync: lihat `sync`.
     const put = (id: string, row: Record<string, unknown>) =>
       sqlite
         .prepare(
           `INSERT INTO ps_data__notes VALUES (?, ?)
            ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
         )
+        .run(id, JSON.stringify(row));
+    /** Jalur sync dari server: REPLACE membuang baris lama tanpa menjalankan pemicu DELETE. */
+    const sync = (id: string, row: Record<string, unknown>) =>
+      sqlite
+        .prepare(`INSERT OR REPLACE INTO ps_data__notes VALUES (?, ?)`)
         .run(id, JSON.stringify(row));
     const search = (q: string) =>
       (
@@ -260,7 +263,7 @@ describe('indeks pencarian global (setupSearchIndex) untuk catatan', () => {
           )
           .all(toFtsQuery(q)!) as { entity_id: string }[]
       ).map((r) => r.entity_id);
-    return { sqlite, adapter: adapter as unknown as PowerSyncDatabase, put, search };
+    return { sqlite, adapter: adapter as unknown as PowerSyncDatabase, put, sync, search };
   }
 
   it('catatan baru, diubah, di-soft-delete, dan dihapus mengikuti indeks lewat pemicu', async () => {
@@ -294,6 +297,30 @@ describe('indeks pencarian global (setupSearchIndex) untuk catatan', () => {
     await setupSearchIndex(adapter);
     put('n2', { title: null, content: 'daftar belanja mingguan', deleted_at: null });
     expect(search('belanja')).toEqual(['n2']);
+  });
+
+  it('perubahan dari server (sync) menggantikan entri lama, bukan menggandakannya', async () => {
+    const { adapter, sync, search } = makeIndex();
+    await setupSearchIndex(adapter);
+    sync('n1', { title: 'Rencana', content: 'ke Bali', deleted_at: null });
+    sync('n1', { title: 'Rencana', content: 'ke Lombok', deleted_at: null });
+    sync('n1', { title: 'Rencana', content: 'ke Lombok', deleted_at: null });
+    expect(search('rencana')).toEqual(['n1']);
+    expect(search('bali')).toEqual([]);
+    sync('n1', { title: 'Rencana', content: 'ke Lombok', deleted_at: '2026-10-09T00:00:00Z' });
+    expect(search('rencana')).toEqual([]);
+  });
+
+  it('entri dobel dari versi 2 dibersihkan saat aplikasi diperbarui', async () => {
+    const { sqlite, adapter, put, search } = makeIndex();
+    await setupSearchIndex(adapter);
+    put('n1', { title: 'Rencana', content: 'isi', deleted_at: null });
+    sqlite.exec(
+      `INSERT INTO search_index VALUES ('note', 'n1', 'Rencana', 'isi');
+       UPDATE search_meta SET value = '2' WHERE key = 'version'`,
+    );
+    await setupSearchIndex(adapter);
+    expect(search('rencana')).toEqual(['n1']);
   });
 
   it('indeks versi lama dibangun ulang: catatan yang sudah ada ikut terindeks (INDEX_VERSION naik)', async () => {
