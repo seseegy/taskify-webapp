@@ -664,6 +664,16 @@ semua itu gagal (404) walau snippet tetap tersimpan.
    memeriksa JWT aal2 sendiri, jadi Verify JWT harus mati (`--no-verify-jwt`, sama dengan
    `supabase/config.toml`).
 
+## 18. Kebiasaan (tabel `habits` & `habit_days`)
+
+Pelacak kebiasaan ada di APK; webapp baru menyinkronkan dan mengekspornya.
+
+1. **Migrasi** `20261222000100_habits.sql`: `pnpm db:push`. Hak baca PowerSync ikut diberikan.
+2. **Sync Streams**: deploy ulang `powersync/sync-config.yaml` di PowerSync Dashboard. Ini TIDAK
+   otomatis, dan harus dilakukan **sebelum** fitur dipakai: tanpa query `habits` & `habit_days`,
+   kebiasaan yang baru dibuat menghilang dari HP setelah terunggah (datanya tetap ada di server dan
+   muncul lagi setelah langkah ini).
+
 ## Troubleshooting
 
 | Gejala                                         | Penyebab & solusi                                                                                                                                                                              |
