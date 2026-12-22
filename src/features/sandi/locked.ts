@@ -5,6 +5,7 @@ import { touch } from '@/db/mutations';
 import { journalEntries, notes } from '@/db/schema';
 import { useUser } from '@/features/auth/auth-context';
 import { decryptLocked, encryptLocked, type LockedPayload, type LockedTable } from './crypto';
+import { toast } from '@/components/ui/toast-store';
 import { currentKeyRef } from './sandi-store';
 
 /**
@@ -56,12 +57,13 @@ export function useLockedActions(table: LockedTable) {
 
     return {
       /** Kunci: isi (+ mood) dipindah ke ciphertext; kolom teks biasa dikosongkan. */
-      async lock(dek: CryptoKey, id: string, payload: LockedPayload) {
+      async lock(dek: CryptoKey, id: string, payload: LockedPayload): Promise<string> {
         const enc = await seal(dek, id, payload);
         await db
           .update(t)
           .set(touch(lockedColumns(table, enc)))
           .where(eq(t.id, id));
+        return enc;
       },
 
       /**
@@ -70,12 +72,13 @@ export function useLockedActions(table: LockedTable) {
        * lain dan sudah tersinkron, baris lokal berisi teks biasa — `enc` saja akan menjadi
        * "terkunci tapi berisi" yang ditolak server.
        */
-      async save(dek: CryptoKey, id: string, payload: LockedPayload) {
+      async save(dek: CryptoKey, id: string, payload: LockedPayload): Promise<string> {
         const enc = await seal(dek, id, payload);
         await db
           .update(t)
           .set(touch(lockedColumns(table, enc)))
           .where(eq(t.id, id));
+        return enc;
       },
 
       /** Lepas kunci: isi hasil dekripsi kembali menjadi teks biasa. */
@@ -99,24 +102,57 @@ export type LockedState =
  * Ketikan di catatan/jurnal terkunci yang GAGAL disimpan karena brankas keburu terkunci (DEK sudah
  * hilang, editor sudah ditutup `VaultGate`). Disimpan HANYA di memori tab ini — tidak pernah ke
  * penyimpanan atau DB dalam bentuk teks biasa — lalu dikembalikan ke editor saat brankas dibuka
- * lagi, supaya tidak hilang diam-diam.
+ * lagi, supaya tidak hilang diam-diam. `baseEnc` = ciphertext yang menjadi dasar ketikan itu:
+ * bila baris sudah diubah di perangkat/tab lain sejak itu, ketikan lama TIDAK menimpanya.
  */
-const unsaved = new Map<string, LockedPayload>();
+export interface UnsavedLocked {
+  payload: LockedPayload;
+  baseEnc: string | null;
+}
 
-export function stashUnsavedLocked(table: LockedTable, id: string, payload: LockedPayload): void {
-  unsaved.set(`${table}/${id}`, payload);
+const unsaved = new Map<string, UnsavedLocked>();
+
+export const STALE_UNSAVED_NOTICE =
+  'Ketikan terakhir yang belum tersimpan tidak dipulihkan karena isinya sudah diubah di perangkat lain.';
+
+export function stashUnsavedLocked(
+  table: LockedTable,
+  id: string,
+  payload: LockedPayload,
+  baseEnc: string | null,
+): void {
+  unsaved.set(`${table}/${id}`, { payload, baseEnc });
 }
 
 export function clearUnsavedLocked(table: LockedTable, id: string): void {
   unsaved.delete(`${table}/${id}`);
 }
 
+/** Buang semua ketikan tertunda (keluar / ganti akun): teks biasa tidak boleh terbawa ke sesi lain. */
+export function clearAllUnsavedLocked(): void {
+  unsaved.clear();
+}
+
 /** Ambil (dan hapus) ketikan tertunda baris ini, bila ada. */
-export function takeUnsavedLocked(table: LockedTable, id: string): LockedPayload | null {
+export function takeUnsavedLocked(table: LockedTable, id: string): UnsavedLocked | null {
   const key = `${table}/${id}`;
   const value = unsaved.get(key) ?? null;
   unsaved.delete(key);
   return value;
+}
+
+/**
+ * Isi yang dibuka editor: ketikan tertunda hanya bila ia dibuat di atas ciphertext yang SAMA
+ * dengan yang sekarang ada di baris; selain itu isi terbaru dari ciphertext ([decrypted]).
+ */
+export function resolveRestore(
+  pending: UnsavedLocked | null,
+  enc: string,
+  decrypted: LockedPayload,
+): { payload: LockedPayload; restored: boolean; stale: boolean } {
+  if (!pending) return { payload: decrypted, restored: false, stale: false };
+  if (pending.baseEnc === enc) return { payload: pending.payload, restored: true, stale: false };
+  return { payload: decrypted, restored: false, stale: true };
 }
 
 /**
@@ -145,12 +181,10 @@ export function useLockedPayload(
     void decryptLocked(dek, userId, table, row.id, enc).then(
       (decrypted) => {
         if (cancelled) return;
-        // Ketikan yang belum sempat tersimpan menang atas ciphertext (lebih baru).
-        const pending = takeUnsavedLocked(table, row.id);
-        setState({
-          key,
-          value: { status: 'ready', payload: pending ?? decrypted, restored: pending !== null },
-        });
+        // Ketikan yang belum sempat tersimpan dikembalikan hanya bila baris belum berubah sejak itu.
+        const r = resolveRestore(takeUnsavedLocked(table, row.id), enc, decrypted);
+        if (r.stale) toast(STALE_UNSAVED_NOTICE, { duration: 10_000 });
+        setState({ key, value: { status: 'ready', payload: r.payload, restored: r.restored } });
       },
       () => !cancelled && setState({ key, value: { status: 'failed' } }),
     );

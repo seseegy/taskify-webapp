@@ -87,6 +87,8 @@ export function JournalEditor({
   const latestRef = useRef({ title, content, mood, date, pinned });
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chainRef = useRef<Promise<void>>(Promise.resolve());
+  /** Ciphertext yang menjadi dasar isi editor (dibuka / disimpan terakhir) — dasar ketikan tertunda. */
+  const lastEncRef = useRef<string | null>(entry?.enc ?? null);
   const onCreatedRef = useRef(onCreated);
   const mountedRef = useRef(true);
 
@@ -133,16 +135,17 @@ export function JournalEditor({
             setSavedId(idRef.current);
             onCreatedRef.current(idRef.current);
           } else if (lockedDek && ('content' in patch || 'mood' in patch)) {
-            // Terkunci: isi & mood HANYA ditulis sebagai ciphertext; judul/tanggal/pin biasa.
+            // Terkunci: isi & mood HANYA ditulis sebagai ciphertext; judul/tanggal/pin biasa dan
+            // ditulis LEBIH DULU, supaya isi yang gagal (brankas keburu terkunci) tidak menyeretnya.
             const { content: text, mood: m, ...rest } = patch;
             const next: LockedPayload = {
               content: text ?? lockedRef.current.content,
               mood: 'mood' in patch ? (m ?? null) : lockedRef.current.mood,
             };
-            await lockedActions.save(lockedDek, idRef.current, next);
+            if (Object.keys(rest).length) await actions.update(idRef.current, rest);
+            lastEncRef.current = await lockedActions.save(lockedDek, idRef.current, next);
             lockedRef.current = next;
             clearUnsavedLocked('journal_entries', idRef.current);
-            if (Object.keys(rest).length) await actions.update(idRef.current, rest);
           } else {
             await actions.update(idRef.current, patch);
           }
@@ -154,10 +157,12 @@ export function JournalEditor({
           console.error('[jurnal] gagal menyimpan', err);
           // Terkunci & brankas keburu dikunci: simpan ketikan di memori tab, dikembalikan saat dibuka.
           if (lockedDek && idRef.current && ('content' in patch || 'mood' in patch)) {
-            stashUnsavedLocked('journal_entries', idRef.current, {
-              content: latestRef.current.content,
-              mood: latestRef.current.mood,
-            });
+            stashUnsavedLocked(
+              'journal_entries',
+              idRef.current,
+              { content: latestRef.current.content, mood: latestRef.current.mood },
+              lastEncRef.current,
+            );
             if (!mountedRef.current) {
               toast(
                 'Perubahan jurnal terkunci belum tersimpan. Buka brankas Sandi lalu buka entri ini lagi untuk menyimpannya.',
@@ -200,9 +205,19 @@ export function JournalEditor({
     switchingRef.current = true;
     try {
       await run();
-    } finally {
+    } catch (err) {
       switchingRef.current = false;
+      throw err;
     }
+    // Berhasil: editor ini segera diganti (baris kini terkunci / tidak terkunci). Sampai saat itu
+    // ketikan & mood tetap ditahan, dan isi/mood tertunda dibuang — keduanya sudah ikut tersimpan
+    // saat mengunci/melepas kunci; menyimpannya lagi lewat editor lama memakai format yang salah.
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    const pending = { ...pendingRef.current };
+    delete pending.content;
+    delete pending.mood;
+    pendingRef.current = pending;
   };
 
   const queue = (patch: JournalPatch, immediate = false) => {

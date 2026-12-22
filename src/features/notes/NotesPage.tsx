@@ -1,13 +1,4 @@
-import {
-  ArrowLeft,
-  Download,
-  LockKeyhole,
-  Pin,
-  Plus,
-  Search,
-  StickyNote,
-  Trash2,
-} from 'lucide-react';
+import { Download, LockKeyhole, Pin, Plus, Search, StickyNote, Trash2 } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -18,6 +9,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { toast } from '@/components/ui/toast-store';
 import type { Note } from '@/db/schema';
+import { LockedItemShell, OpenWhile } from '@/features/sandi/components/LockedItemShell';
 import { VaultGate } from '@/features/sandi/components/VaultGate';
 import { isLocked, LOCKED_PREVIEW, useLockedPayload } from '@/features/sandi/locked';
 import { TagChip } from '@/features/tags/TagPicker';
@@ -460,34 +452,42 @@ const NoteItem = memo(
  * Hasil dekripsi hanya hidup di komponen ini (hilang begitu brankas dikunci lagi).
  */
 function LockedNote({ note, onBack }: { note: Note; onBack: () => void }) {
+  const actions = useNoteActions();
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label="Kembali ke daftar"
-          onClick={onBack}
-          className="lg:hidden"
+    <LockedItemShell
+      title={note.title || 'Catatan terkunci'}
+      noun="catatan"
+      trashed={note.deleted_at != null}
+      onBack={onBack}
+      onRemove={() => void actions.remove(note.id)}
+      onRestore={() => void actions.restore(note.id)}
+    >
+      {(onOpenChange) => (
+        <VaultGate
+          reason="Isi catatan ini dikunci dengan brankas Sandi. Buka brankas untuk membaca dan mengubahnya."
+          absentDescription="Isi catatan ini dikunci dengan brankas Sandi. Judulnya tetap terlihat tanpa brankas."
+          onLeave={onBack}
         >
-          <ArrowLeft />
-        </Button>
-        <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">
-          {note.title || 'Catatan terkunci'}
-        </h2>
-      </div>
-      <VaultGate
-        reason="Isi catatan ini dikunci dengan brankas Sandi. Buka brankas untuk membaca dan mengubahnya."
-        absentDescription="Isi catatan ini dikunci dengan brankas Sandi. Judulnya tetap terlihat tanpa brankas."
-        onLeave={onBack}
-      >
-        {(dek) => <LockedNoteBody note={note} dek={dek} onBack={onBack} />}
-      </VaultGate>
-    </div>
+          {(dek) => (
+            <LockedNoteBody note={note} dek={dek} onBack={onBack} onOpenChange={onOpenChange} />
+          )}
+        </VaultGate>
+      )}
+    </LockedItemShell>
   );
 }
 
-function LockedNoteBody({ note, dek, onBack }: { note: Note; dek: CryptoKey; onBack: () => void }) {
+function LockedNoteBody({
+  note,
+  dek,
+  onBack,
+  onOpenChange,
+}: {
+  note: Note;
+  dek: CryptoKey;
+  onBack: () => void;
+  onOpenChange: (open: boolean) => void;
+}) {
   const state = useLockedPayload('notes', note, dek);
   if (state.status === 'loading')
     return (
@@ -503,12 +503,14 @@ function LockedNoteBody({ note, dek, onBack }: { note: Note; dek: CryptoKey; onB
       </p>
     );
   return (
-    <NoteEditor
-      note={note}
-      draftDate={null}
-      onCreated={() => {}}
-      onBack={onBack}
-      locked={{ dek, content: state.payload.content, restored: state.restored }}
-    />
+    <OpenWhile onOpenChange={onOpenChange}>
+      <NoteEditor
+        note={note}
+        draftDate={null}
+        onCreated={() => {}}
+        onBack={onBack}
+        locked={{ dek, content: state.payload.content, restored: state.restored }}
+      />
+    </OpenWhile>
   );
 }

@@ -1,13 +1,4 @@
-import {
-  ArrowLeft,
-  Download,
-  LockKeyhole,
-  NotebookPen,
-  Pin,
-  Plus,
-  Search,
-  Trash2,
-} from 'lucide-react';
+import { Download, LockKeyhole, NotebookPen, Pin, Plus, Search, Trash2 } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -16,6 +7,7 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { toast } from '@/components/ui/toast-store';
 import type { JournalEntry } from '@/db/schema';
+import { LockedItemShell, OpenWhile } from '@/features/sandi/components/LockedItemShell';
 import { VaultGate } from '@/features/sandi/components/VaultGate';
 import { isLocked, LOCKED_PREVIEW, useLockedPayload } from '@/features/sandi/locked';
 import { formatLocalDate, relativeDayLabel, type LocalDate } from '@/lib/date';
@@ -485,30 +477,28 @@ function reflectionTemplate(kind: string | null, from: string | null, to: string
  * brankas Sandi dibuka. Hasil dekripsi hanya hidup di komponen ini.
  */
 function LockedEntry({ entry, onBack }: { entry: JournalEntry; onBack: () => void }) {
+  const actions = useJournalActions();
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label="Kembali ke daftar"
-          onClick={onBack}
-          className="lg:hidden"
+    <LockedItemShell
+      title={entry.title || formatLocalDate(entry.entry_date, 'EEEE, d MMMM yyyy')}
+      noun="entri"
+      trashed={entry.deleted_at != null}
+      onBack={onBack}
+      onRemove={() => void actions.remove(entry.id)}
+      onRestore={() => void actions.restore(entry.id)}
+    >
+      {(onOpenChange) => (
+        <VaultGate
+          reason="Isi dan mood entri ini dikunci dengan brankas Sandi. Buka brankas untuk membaca dan mengubahnya."
+          absentDescription="Isi entri ini dikunci dengan brankas Sandi. Tanggal & judulnya tetap terlihat tanpa brankas."
+          onLeave={onBack}
         >
-          <ArrowLeft />
-        </Button>
-        <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">
-          {entry.title || formatLocalDate(entry.entry_date, 'EEEE, d MMMM yyyy')}
-        </h2>
-      </div>
-      <VaultGate
-        reason="Isi dan mood entri ini dikunci dengan brankas Sandi. Buka brankas untuk membaca dan mengubahnya."
-        absentDescription="Isi entri ini dikunci dengan brankas Sandi. Tanggal & judulnya tetap terlihat tanpa brankas."
-        onLeave={onBack}
-      >
-        {(dek) => <LockedEntryBody entry={entry} dek={dek} onBack={onBack} />}
-      </VaultGate>
-    </div>
+          {(dek) => (
+            <LockedEntryBody entry={entry} dek={dek} onBack={onBack} onOpenChange={onOpenChange} />
+          )}
+        </VaultGate>
+      )}
+    </LockedItemShell>
   );
 }
 
@@ -516,10 +506,12 @@ function LockedEntryBody({
   entry,
   dek,
   onBack,
+  onOpenChange,
 }: {
   entry: JournalEntry;
   dek: CryptoKey;
   onBack: () => void;
+  onOpenChange: (open: boolean) => void;
 }) {
   const state = useLockedPayload('journal_entries', entry, dek);
   if (state.status === 'loading')
@@ -536,12 +528,14 @@ function LockedEntryBody({
       </p>
     );
   return (
-    <JournalEditor
-      entry={entry}
-      draftDate={entry.entry_date}
-      onCreated={() => {}}
-      onBack={onBack}
-      locked={{ dek, payload: state.payload, restored: state.restored }}
-    />
+    <OpenWhile onOpenChange={onOpenChange}>
+      <JournalEditor
+        entry={entry}
+        draftDate={entry.entry_date}
+        onCreated={() => {}}
+        onBack={onBack}
+        locked={{ dek, payload: state.payload, restored: state.restored }}
+      />
+    </OpenWhile>
   );
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clearAllUnsavedLocked,
   clearUnsavedLocked,
   isLocked,
   lockedColumns,
+  resolveRestore,
   stashUnsavedLocked,
   takeUnsavedLocked,
   unlockedColumns,
@@ -38,21 +40,53 @@ describe('catatan & jurnal terkunci · kolom yang ditulis', () => {
 });
 
 describe('catatan & jurnal terkunci · ketikan saat brankas keburu terkunci', () => {
-  it('disimpan per tabel & baris, diambil sekali saja', () => {
-    stashUnsavedLocked('notes', 'a', { content: 'ketikan', mood: null });
-    stashUnsavedLocked('journal_entries', 'a', { content: 'jurnal', mood: 4 });
+  it('disimpan per tabel & baris beserta ciphertext dasarnya, diambil sekali saja', () => {
+    stashUnsavedLocked('notes', 'a', { content: 'ketikan', mood: null }, 'enc-1');
+    stashUnsavedLocked('journal_entries', 'a', { content: 'jurnal', mood: 4 }, 'enc-2');
     expect(takeUnsavedLocked('notes', 'b')).toBeNull();
-    expect(takeUnsavedLocked('notes', 'a')).toEqual({ content: 'ketikan', mood: null });
+    expect(takeUnsavedLocked('notes', 'a')).toEqual({
+      payload: { content: 'ketikan', mood: null },
+      baseEnc: 'enc-1',
+    });
     expect(takeUnsavedLocked('notes', 'a')).toBeNull();
-    expect(takeUnsavedLocked('journal_entries', 'a')).toEqual({ content: 'jurnal', mood: 4 });
+    expect(takeUnsavedLocked('journal_entries', 'a')?.payload).toEqual({
+      content: 'jurnal',
+      mood: 4,
+    });
   });
 
-  it('versi terbaru menang; simpan yang berhasil menghapusnya', () => {
-    stashUnsavedLocked('notes', 'x', { content: 'lama', mood: null });
-    stashUnsavedLocked('notes', 'x', { content: 'baru', mood: null });
-    expect(takeUnsavedLocked('notes', 'x')?.content).toBe('baru');
-    stashUnsavedLocked('notes', 'y', { content: 'z', mood: null });
+  it('versi terbaru menang; simpan yang berhasil & keluar akun menghapusnya', () => {
+    stashUnsavedLocked('notes', 'x', { content: 'lama', mood: null }, 'e');
+    stashUnsavedLocked('notes', 'x', { content: 'baru', mood: null }, 'e');
+    expect(takeUnsavedLocked('notes', 'x')?.payload.content).toBe('baru');
+    stashUnsavedLocked('notes', 'y', { content: 'z', mood: null }, 'e');
     clearUnsavedLocked('notes', 'y');
     expect(takeUnsavedLocked('notes', 'y')).toBeNull();
+    stashUnsavedLocked('notes', 'p', { content: 'rahasia', mood: null }, 'e');
+    stashUnsavedLocked('journal_entries', 'q', { content: 'rahasia', mood: 1 }, 'e');
+    clearAllUnsavedLocked();
+    expect(takeUnsavedLocked('notes', 'p')).toBeNull();
+    expect(takeUnsavedLocked('journal_entries', 'q')).toBeNull();
+  });
+
+  it('dikembalikan HANYA bila baris belum berubah sejak ketikan itu', () => {
+    const decrypted = { content: 'dari server', mood: 2 };
+    const pending = { payload: { content: 'ketikan', mood: 5 }, baseEnc: 'enc-1' };
+    expect(resolveRestore(null, 'enc-1', decrypted)).toEqual({
+      payload: decrypted,
+      restored: false,
+      stale: false,
+    });
+    expect(resolveRestore(pending, 'enc-1', decrypted)).toEqual({
+      payload: pending.payload,
+      restored: true,
+      stale: false,
+    });
+    // Diubah di perangkat lain sejak itu → versi terbaru, ketikan lama tidak menimpanya.
+    expect(resolveRestore(pending, 'enc-2', decrypted)).toEqual({
+      payload: decrypted,
+      restored: false,
+      stale: true,
+    });
   });
 });

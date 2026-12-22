@@ -113,7 +113,9 @@ export function JournalInsights({ today, compact }: { today: LocalDate; compact?
                       {formatLocalDate(e.entry_date, 'd MMM yyyy')}
                     </span>
                     <span className="block truncate text-sm font-semibold">
-                      {e.title || plainExcerpt(e.content, 80) || 'Tanpa judul'}
+                      {e.title ||
+                        plainExcerpt(e.content, 80) ||
+                        (e.enc ? 'Entri terkunci' : 'Tanpa judul')}
                     </span>
                   </Link>
                 </li>
