@@ -12,7 +12,7 @@ import { AttachmentList } from '@/features/attachments/AttachmentList';
 import { LinksPanel } from '@/features/links/LinksPanel';
 import { LockToggle } from '@/features/sandi/components/LockToggle';
 import type { LockedPayload } from '@/features/sandi/crypto';
-import { useLockedActions } from '@/features/sandi/locked';
+import { clearUnsavedLocked, stashUnsavedLocked, useLockedActions } from '@/features/sandi/locked';
 import { TagPicker } from '@/features/tags/TagPicker';
 import { useJournalActions, type JournalPatch } from '../journal-actions';
 import { MoodPicker } from './MoodPicker';
@@ -30,7 +30,7 @@ interface Props {
    * Entri TERKUNCI yang sudah dibuka di `VaultGate`: DEK untuk menyimpan, dan isi + mood hasil
    * dekripsi sebagai nilai awal (kolom teks biasa baris terkunci selalu kosong).
    */
-  locked?: { dek: CryptoKey; payload: LockedPayload };
+  locked?: { dek: CryptoKey; payload: LockedPayload; restored?: boolean };
 }
 
 const DEBOUNCE_MS = 700;
@@ -141,6 +141,7 @@ export function JournalEditor({
             };
             await lockedActions.save(lockedDek, idRef.current, next);
             lockedRef.current = next;
+            clearUnsavedLocked('journal_entries', idRef.current);
             if (Object.keys(rest).length) await actions.update(idRef.current, rest);
           } else {
             await actions.update(idRef.current, patch);
@@ -151,6 +152,23 @@ export function JournalEditor({
           pendingRef.current = { ...patch, ...pendingRef.current };
           setState('error');
           console.error('[jurnal] gagal menyimpan', err);
+          // Terkunci & brankas keburu dikunci: simpan ketikan di memori tab, dikembalikan saat dibuka.
+          if (lockedDek && idRef.current && ('content' in patch || 'mood' in patch)) {
+            stashUnsavedLocked('journal_entries', idRef.current, {
+              content: latestRef.current.content,
+              mood: latestRef.current.mood,
+            });
+            if (!mountedRef.current) {
+              toast(
+                'Perubahan jurnal terkunci belum tersimpan. Buka brankas Sandi lalu buka entri ini lagi untuk menyimpannya.',
+                {
+                  tone: 'danger',
+                  duration: 10_000,
+                },
+              );
+              return;
+            }
+          }
           // Editor sudah ditutup → indikator tidak terlihat, beri tahu lewat toast.
           if (!mountedRef.current) {
             toast('Gagal menyimpan catatan jurnal', {
@@ -165,6 +183,27 @@ export function JournalEditor({
     },
     [actions, lockedActions, lockedDek],
   );
+
+  // Ketikan yang dikembalikan setelah brankas sempat terkunci → simpan sekali saat editor terbuka.
+  const restoreRef = useRef(locked?.restored === true);
+  useEffect(() => {
+    if (!restoreRef.current) return;
+    restoreRef.current = false;
+    const { content: c, mood: m } = latestRef.current;
+    pendingRef.current = { ...pendingRef.current, content: c, mood: m };
+    void flush();
+  }, [flush]);
+
+  /** Selama mengunci / melepas kunci, ketikan & mood baru ditahan (tidak boleh jatuh ke format lain). */
+  const switchingRef = useRef(false);
+  const switching = async (run: () => Promise<void>) => {
+    switchingRef.current = true;
+    try {
+      await run();
+    } finally {
+      switchingRef.current = false;
+    }
+  };
 
   const queue = (patch: JournalPatch, immediate = false) => {
     pendingRef.current = { ...pendingRef.current, ...patch };
@@ -238,16 +277,20 @@ export function JournalEditor({
           <LockToggle
             locked={lockedDek !== null}
             noun="entri jurnal"
-            onLock={async (dek) => {
-              await flush();
-              const { content: c, mood: m } = latestRef.current;
-              await lockedActions.lock(dek, savedId, { content: c, mood: m });
-            }}
-            onUnlock={async () => {
-              await flush();
-              const { content: c, mood: m } = latestRef.current;
-              await lockedActions.unlock(savedId, { content: c, mood: m });
-            }}
+            onLock={(dek) =>
+              switching(async () => {
+                await flush();
+                const { content: c, mood: m } = latestRef.current;
+                await lockedActions.lock(dek, savedId, { content: c, mood: m });
+              })
+            }
+            onUnlock={() =>
+              switching(async () => {
+                await flush();
+                const { content: c, mood: m } = latestRef.current;
+                await lockedActions.unlock(savedId, { content: c, mood: m });
+              })
+            }
           />
         )}
         {savedId && !removed && (
@@ -292,6 +335,7 @@ export function JournalEditor({
         <MoodPicker
           value={mood}
           onChange={(m) => {
+            if (switchingRef.current) return;
             setMood(m);
             queue({ mood: m }, true);
           }}
@@ -304,6 +348,7 @@ export function JournalEditor({
         value={content}
         placeholder={`${prompt}\n\nMendukung Markdown: **tebal**, _miring_, - daftar, - [ ] checklist`}
         onChange={(v) => {
+          if (switchingRef.current) return;
           setContent(v);
           queue({ content: v });
         }}

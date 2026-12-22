@@ -541,7 +541,7 @@ function LockedEntryBody({
       draftDate={entry.entry_date}
       onCreated={() => {}}
       onBack={onBack}
-      locked={{ dek, payload: state.payload }}
+      locked={{ dek, payload: state.payload, restored: state.restored }}
     />
   );
 }

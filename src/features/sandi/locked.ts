@@ -90,7 +90,34 @@ export function useLockedActions(table: LockedTable) {
 }
 
 export type LockedState =
-  { status: 'loading' } | { status: 'ready'; payload: LockedPayload } | { status: 'failed' };
+  | { status: 'loading' }
+  /** restored = ketikan yang belum tersimpan saat brankas terkunci, perlu disimpan ulang. */
+  | { status: 'ready'; payload: LockedPayload; restored: boolean }
+  | { status: 'failed' };
+
+/**
+ * Ketikan di catatan/jurnal terkunci yang GAGAL disimpan karena brankas keburu terkunci (DEK sudah
+ * hilang, editor sudah ditutup `VaultGate`). Disimpan HANYA di memori tab ini — tidak pernah ke
+ * penyimpanan atau DB dalam bentuk teks biasa — lalu dikembalikan ke editor saat brankas dibuka
+ * lagi, supaya tidak hilang diam-diam.
+ */
+const unsaved = new Map<string, LockedPayload>();
+
+export function stashUnsavedLocked(table: LockedTable, id: string, payload: LockedPayload): void {
+  unsaved.set(`${table}/${id}`, payload);
+}
+
+export function clearUnsavedLocked(table: LockedTable, id: string): void {
+  unsaved.delete(`${table}/${id}`);
+}
+
+/** Ambil (dan hapus) ketikan tertunda baris ini, bila ada. */
+export function takeUnsavedLocked(table: LockedTable, id: string): LockedPayload | null {
+  const key = `${table}/${id}`;
+  const value = unsaved.get(key) ?? null;
+  unsaved.delete(key);
+  return value;
+}
 
 /**
  * Dekripsi isi satu baris terkunci SEKALI saat dibuka. Hanya dipakai di dalam `VaultGate` (DEK
@@ -116,7 +143,15 @@ export function useLockedPayload(
     if (done || !enc) return;
     let cancelled = false;
     void decryptLocked(dek, userId, table, row.id, enc).then(
-      (payload) => !cancelled && setState({ key, value: { status: 'ready', payload } }),
+      (decrypted) => {
+        if (cancelled) return;
+        // Ketikan yang belum sempat tersimpan menang atas ciphertext (lebih baru).
+        const pending = takeUnsavedLocked(table, row.id);
+        setState({
+          key,
+          value: { status: 'ready', payload: pending ?? decrypted, restored: pending !== null },
+        });
+      },
       () => !cancelled && setState({ key, value: { status: 'failed' } }),
     );
     return () => {

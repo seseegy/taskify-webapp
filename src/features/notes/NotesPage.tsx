@@ -508,7 +508,7 @@ function LockedNoteBody({ note, dek, onBack }: { note: Note; dek: CryptoKey; onB
       draftDate={null}
       onCreated={() => {}}
       onBack={onBack}
-      locked={{ dek, content: state.payload.content }}
+      locked={{ dek, content: state.payload.content, restored: state.restored }}
     />
   );
 }
