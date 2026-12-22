@@ -12,7 +12,7 @@
  */
 import type { PowerSyncDatabase } from '@powersync/web';
 
-const INDEX_VERSION = 2; // 2: + notes
+const INDEX_VERSION = 3; // 2: + notes · 3: pemicu `_rep`, bersihkan entri dobel
 
 interface Source {
   table: string;
@@ -74,7 +74,7 @@ export async function setupSearchIndex(db: PowerSyncDatabase): Promise<boolean> 
       const internal = `ps_data__${s.table}`;
       const name = `search_${s.table}`;
       if (fresh) {
-        for (const op of ['ins', 'upd', 'del'])
+        for (const op of ['ins', 'upd', 'del', 'rep'])
           await tx.execute(`DROP TRIGGER IF EXISTS ${name}_${op}`);
       }
       const insert = (ref: string) => `
@@ -84,6 +84,12 @@ export async function setupSearchIndex(db: PowerSyncDatabase): Promise<boolean> 
       const remove = (ref: string) =>
         `DELETE FROM search_index WHERE entity_type = '${s.type}' AND entity_id = ${ref}.id;`;
 
+      // Sync memakai INSERT OR REPLACE: baris lama hilang TANPA menjalankan pemicu DELETE, jadi
+      // entrinya dibuang di sini. WHEN = cari lewat kunci utama, supaya sync pertama tetap cepat.
+      await tx.execute(
+        `CREATE TRIGGER IF NOT EXISTS ${name}_rep BEFORE INSERT ON ${internal}
+         WHEN EXISTS (SELECT 1 FROM ${internal} WHERE id = NEW.id) BEGIN ${remove('NEW')} END`,
+      );
       await tx.execute(
         `CREATE TRIGGER IF NOT EXISTS ${name}_ins AFTER INSERT ON ${internal} BEGIN ${insert('NEW')} END`,
       );
