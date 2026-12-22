@@ -23,11 +23,13 @@
 -- Daftar klien: VAULT_ENCRYPTED_TABLES (src/db/schema.ts) & rekeyVaultRows; APK: SandiService.
 -- =============================================================================
 
-alter table public.notes add column enc text;
+alter table public.notes add column if not exists enc text;
+alter table public.notes drop constraint if exists notes_locked_has_no_plaintext;
 alter table public.notes add constraint notes_locked_has_no_plaintext
   check (enc is null or content = '');
 
-alter table public.journal_entries add column enc text;
+alter table public.journal_entries add column if not exists enc text;
+alter table public.journal_entries drop constraint if exists journal_entries_locked_has_no_plaintext;
 alter table public.journal_entries add constraint journal_entries_locked_has_no_plaintext
   check (enc is null or (content = '' and mood is null));
 
@@ -36,8 +38,10 @@ comment on column public.notes.enc is
 comment on column public.journal_entries.enc is
   'Isi + mood terkunci (ciphertext DEK Sandi). Terisi ⇒ content kosong & mood null.';
 
+drop trigger if exists vault_enc_guard on public.notes;
 create trigger vault_enc_guard before insert or update of enc on public.notes
   for each row when (new.enc is not null) execute function public.vault_enc_guard();
+drop trigger if exists vault_enc_guard on public.journal_entries;
 create trigger vault_enc_guard before insert or update of enc on public.journal_entries
   for each row when (new.enc is not null) execute function public.vault_enc_guard();
 
