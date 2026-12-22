@@ -64,10 +64,18 @@ export function useLockedActions(table: LockedTable) {
           .where(eq(t.id, id));
       },
 
-      /** Simpan isi baru baris yang TETAP terkunci (simpan otomatis editor). */
+      /**
+       * Simpan isi baru baris yang TETAP terkunci (simpan otomatis editor). Menulis pasangan
+       * lengkap (ciphertext + isi kosong), bukan `enc` saja: bila kuncinya baru dilepas perangkat
+       * lain dan sudah tersinkron, baris lokal berisi teks biasa — `enc` saja akan menjadi
+       * "terkunci tapi berisi" yang ditolak server.
+       */
       async save(dek: CryptoKey, id: string, payload: LockedPayload) {
         const enc = await seal(dek, id, payload);
-        await db.update(t).set(touch({ enc })).where(eq(t.id, id));
+        await db
+          .update(t)
+          .set(touch(lockedColumns(table, enc)))
+          .where(eq(t.id, id));
       },
 
       /** Lepas kunci: isi hasil dekripsi kembali menjadi teks biasa. */
