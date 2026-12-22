@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Data yang disimpan Taskify dan cara Taskify memakai akses Google Drive."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Kebijakan Privasi Taskify</title>
+    <!-- Halaman publik tanpa login, dipakai sebagai App home page & Privacy policy di Google Cloud. -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #faf9f7;
+        --fg: #1c1b22;
+        --muted: #5d5a69;
+        --line: #dedbe6;
+        --accent: #4338ca;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #131218;
+          --fg: #eceaf2;
+          --muted: #aaa6b8;
+          --line: #35323f;
+          --accent: #a5b4fc;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          17px/1.65 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 42rem;
+        margin: 0 auto;
+        padding: 2.5rem 1.25rem 4rem;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      header img {
+        border-radius: 12px;
+      }
+      h1 {
+        font-size: 1.75rem;
+        line-height: 1.25;
+        margin: 0;
+      }
+      h2 {
+        font-size: 1.2rem;
+        margin: 2.25rem 0 0.5rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      section[lang='en'] {
+        border-top: 1px solid var(--line);
+        margin-top: 3rem;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.25rem;
+        margin-top: 2.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="/pwa-64x64.png" alt="" width="56" height="56" />
+        <h1>Kebijakan Privasi Taskify</h1>
+      </header>
+      <p class="muted">Berlaku sejak 22 Desember 2026</p>
+
+      <h2>Data yang disimpan Taskify</h2>
+      <p>
+        Taskify menyimpan data yang kamu masukkan sendiri (tugas, jurnal, catatan, keuangan, dan
+        lainnya) beserta email akunmu, supaya bisa disinkronkan antar perangkat. Data itu disimpan
+        lewat penyedia layanan Supabase (database dan login), PowerSync (sinkronisasi), dan
+        Cloudflare (situs web dan lampiran). Isi brankas sandi serta catatan dan jurnal yang kamu
+        kunci dienkripsi di perangkatmu lebih dulu, sehingga server tidak bisa membacanya.
+      </p>
+      <p>
+        Taskify tidak menampilkan iklan dan tidak menjual data. Fitur opsional yang memakai layanan
+        lain, misalnya asisten AI, mengirim data yang diperlukan ke layanan itu saat kamu
+        memakainya.
+      </p>
+
+      <h2>Data Google</h2>
+      <p>Hanya bila kamu menghubungkan Google Drive di aplikasi Android, Taskify mengakses:</p>
+      <ul>
+        <li>
+          <strong>Alamat email akun Google</strong>, untuk menampilkan akun mana yang terhubung.
+        </li>
+        <li>
+          <strong>Berkas backup yang dibuat Taskify</strong> di Drive-mu (izin
+          <code>drive.file</code>): membuat, melihat daftar, mengunduh saat pemulihan, dan
+          memindahkan backup lama ke Sampah Drive. Berkas Drive lainnya tidak bisa diakses.
+        </li>
+      </ul>
+      <p>
+        Backup dienkripsi di HP dengan sandi yang hanya kamu ketahui, lalu dikirim langsung ke
+        Google Drive-mu. Email akun Google itu disimpan di HP saja. Keduanya tidak dikirim ke server
+        Taskify, tidak dibagikan ke pihak lain, dan tidak dipakai untuk iklan atau melatih AI.
+      </p>
+      <p>
+        Penggunaan informasi yang diterima dari Google API mematuhi
+        <a href="https://developers.google.com/terms/api-services-user-data-policy"
+          >Google API Services User Data Policy</a
+        >, termasuk ketentuan Limited Use.
+      </p>
+
+      <h2>Menghapus data dan mencabut akses</h2>
+      <ul>
+        <li>
+          Pengaturan › Backup Google Drive › Putuskan: menghapus email Google dan kunci backup dari
+          HP. Keluar dari akun Taskify juga menghapusnya.
+        </li>
+        <li>
+          Akses bisa dicabut kapan saja di
+          <a href="https://myaccount.google.com/connections">pengaturan Akun Google</a>.
+        </li>
+        <li>
+          Berkas backup tetap ada di Drive-mu sampai kamu menghapusnya dari folder "Taskify Backup".
+        </li>
+        <li>Untuk menghapus akun Taskify beserta datanya, hubungi pengembang.</li>
+      </ul>
+
+      <h2>Kontak</h2>
+      <p>
+        Hubungi pengembang lewat alamat email yang tampil di layar izin Google saat menghubungkan
+        Drive (ketuk nama aplikasinya).
+      </p>
+
+      <section lang="en">
+        <h2>Privacy policy (English)</h2>
+        <p>
+          Taskify stores the content you enter and your account email so it can sync between your
+          devices, using Supabase, PowerSync and Cloudflare as service providers. Password vault
+          items and locked notes are encrypted on your device first. Taskify shows no ads and sells
+          no data. Optional features that use other services, such as the AI assistant, send the
+          data they need to that service when you use them.
+        </p>
+        <h2>Google user data</h2>
+        <p>
+          Only if you connect Google Drive in the Android app, Taskify accesses your Google account
+          email address (to show which account is connected) and the backup files Taskify itself
+          created in your Drive, using the <code>drive.file</code> scope: to create, list, download
+          for restore, and move old backups to the Drive trash. It cannot access your other files.
+        </p>
+        <p>
+          Backups are encrypted on the phone with a password only you know and sent directly to your
+          Drive. The email address is kept on the phone only. Neither is sent to Taskify's servers,
+          shared with third parties, or used for advertising or AI training. Disconnecting Drive in
+          Settings or signing out of Taskify deletes the email address and backup key from the
+          phone. You can revoke access in your
+          <a href="https://myaccount.google.com/connections">Google Account</a> and delete the files
+          in the "Taskify Backup" folder at any time.
+        </p>
+        <p>
+          Taskify's use of information received from Google APIs adheres to the
+          <a href="https://developers.google.com/terms/api-services-user-data-policy"
+            >Google API Services User Data Policy</a
+          >, including the Limited Use requirements.
+        </p>
+      </section>
+      <nav><a href="/tentang">Tentang Taskify / About</a></nav>
+    </main>
+  </body>
+</html>
