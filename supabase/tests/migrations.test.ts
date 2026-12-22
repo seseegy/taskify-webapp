@@ -358,6 +358,10 @@ describe('keselarasan skema Postgres ↔ klien ↔ sync ↔ ekspor', () => {
     'task_reminder_log',
     'public_snippets',
     'snippet_revisions',
+    'agent_tokens',
+    'agent_calls',
+    'agent_changes',
+    'agent_rate',
   ];
 
   const pgTables = async () => {

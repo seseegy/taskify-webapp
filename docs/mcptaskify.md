@@ -4,7 +4,7 @@ Agen AI (Claude Code, Claude, Cursor, dan lainnya) bisa membaca dan mengisi Task
 [Model Context Protocol](https://modelcontextprotocol.io). Contoh: "apa tugasku hari ini?", "catat makan
 siang 25 ribu", "simpan zip ini ke project Taskify sebagai v1.2.0".
 
-**Status:** tahap 0 selesai ([hasil](#tahap-0-uji-coba-teknis-tanpa-rilis)); tahap 1 belum dimulai. Disusun 23 Desember 2026 dari kode `main` kedua repo.
+**Status:** tahap 0 selesai ([hasil](#tahap-0-uji-coba-teknis-tanpa-rilis)); tahap 1 selesai dibuat. Disusun 23 Desember 2026 dari kode `main` kedua repo.
 
 Daftar isi: [1 Tujuan](#1-tujuan-dan-batas) · [2 Keputusan](#2-keputusan-utama) · [3 Arsitektur](#3-arsitektur) ·
 [4 Izin](#4-izin) · [5 Database](#5-database) · [6 Server](#6-server-mcp) · [7 Alat](#7-daftar-alat) ·
@@ -246,7 +246,7 @@ create policy agent_delete on public.notes as restrictive for delete to authenti
 
 - Satu alamat: `https://<project>.supabase.co/functions/v1/mcp?forceFunctionRegion=ap-northeast-2`,
   `verify_jwt = false`.
-- `@modelcontextprotocol/server` 2.6 (`createMcpHandler`, `responseMode: 'json'`) melayani revisi 2026-07-28 dan
+- `@modelcontextprotocol/server` 2.6 (`createMcpHandler`) melayani revisi 2026-07-28 dan
   versi 2025 sekaligus. Versinya dikunci persis. Klien versi 2025 menerima balasan berbentuk SSE.
 - `POST` saja. `GET` dan `DELETE` dibalas `405`. Notifikasi dibalas `202`. Tanpa id sesi.
 - `Origin` yang tidak dikenal dibalas `403`; permintaan tanpa `Origin` (agen di server) diterima.
@@ -589,11 +589,11 @@ Panggilan pertama setelah lama diam butuh 2 sampai 5 detik karena fungsinya baru
 
 ### Tahap 1: Fondasi, Tugas, dan Catatan
 
-- [ ] Migrasi tabel, policy, fungsi, dan pembersihan
-- [ ] `_shared`: token, izin, tugas berulang
-- [ ] Fungsi `agents` dan `mcp` dengan alat umum, Tugas, dan Catatan
-- [ ] Halaman Agen AI di webapp, termasuk Urungkan
-- [ ] Pembaruan `/privasi` dan `docs/SETUP.md`
+- [x] Migrasi tabel, policy, fungsi, dan pembersihan
+- [x] `_shared`: token, izin, tugas berulang
+- [x] Fungsi `agents` dan `mcp` dengan alat umum, Tugas, dan Catatan
+- [x] Halaman Agen AI di webapp, termasuk Urungkan
+- [x] Pembaruan `/privasi` dan `docs/SETUP.md`
 
 **Selesai bila** Claude Code bisa membuat tugas dan mengubah catatan, hasilnya muncul di HP, perubahannya bisa
 diurungkan, dan mencabut akses langsung berlaku.
@@ -629,8 +629,8 @@ diurungkan, dan mencabut akses langsung berlaku.
 ### Rilis per tahap
 
 1. Migrasi ke Supabase, lalu periksa advisor keamanan.
-2. Deploy `agents`, lalu `mcp`, dengan `MCP_ENABLED=false`.
-3. Uji dengan akun percobaan, lalu nyalakan.
+2. Deploy `agents`, lalu `mcp`. Tanpa token, tidak ada yang bisa masuk.
+3. Uji dengan satu token, lalu cabut.
 4. Merge webapp supaya halamannya muncul.
 
 ### Mematikan darurat
@@ -640,7 +640,7 @@ Seluruh token juga bisa dicabut dengan satu perintah SQL.
 
 ### Pembersihan
 
-`agent_cleanup()` ditumpangkan ke jadwal harian yang sudah memanggil `files`.
+`agent_cleanup()` dijalankan `pg_cron` setiap hari pukul 03.23 WIB; jadwalnya dipasang oleh migrasi.
 
 ### Yang dipantau
 
