@@ -440,6 +440,34 @@ export const tempFiles = sqliteTable('temp_files', {
   last_download_at: text('last_download_at'),
 });
 
+/** Pelacak kebiasaan (dicatat APK). Webapp belum menampilkannya, tetapi ikut sinkron & ekspor. */
+export const habits = sqliteTable('habits', {
+  ...base(),
+  ...softDelete(),
+  name: text('name').notNull(),
+  metric: text('metric').notNull(),
+  goal: text('goal').notNull(),
+  target: integer('target').notNull(),
+  keywords: text('keywords').notNull(),
+  notify: integer('notify').notNull(),
+  position: real('position').notNull(),
+  weekdays: integer('weekdays').notNull(),
+  per_week: integer('per_week').notNull(),
+});
+
+export const habitDays = sqliteTable(
+  'habit_days',
+  {
+    ...base(),
+    ...softDelete(),
+    habit_id: text('habit_id').notNull(),
+    day: text('day').notNull(),
+    device: text('device').notNull(),
+    value: integer('value').notNull(),
+  },
+  (t) => [index('habit_days_habit').on(t.habit_id, t.day)],
+);
+
 // -----------------------------------------------------------------------------
 // LOCAL-ONLY: perubahan yang ditolak server permanen (constraint/RLS).
 // Tidak disinkron. Disimpan agar data tidak hilang diam-diam; daftar, salin, dan bersihkan
@@ -515,6 +543,8 @@ export const drizzleSchema = {
   configFiles,
   configVersions,
   tempFiles,
+  habits,
+  habitDays,
   uploadErrors,
   taskListsRelations,
   tasksRelations,

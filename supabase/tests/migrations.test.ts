@@ -2202,6 +2202,62 @@ describe('Berkas publik · temp_files', () => {
 });
 
 // -----------------------------------------------------------------------------------------
+// Kebiasaan: habits & habit_days
+// -----------------------------------------------------------------------------------------
+describe('Kebiasaan · habits & habit_days', () => {
+  const makeHabit = async (goal = 'max', target = 60) =>
+    (
+      await rows<{ id: string }>(
+        `INSERT INTO public.habits (id, user_id, name, metric, goal, target)
+         VALUES (gen_random_uuid(), $1, 'Batasi sosmed', 'social', $2, $3) RETURNING id`,
+        [userId, goal, target],
+      )
+    )[0]!.id;
+  const addDay = (habit: string, owner: string, value = 45, device = 'abc') =>
+    pg.query(
+      `INSERT INTO public.habit_days (id, user_id, habit_id, day, device, value)
+       VALUES (gen_random_uuid(), $1, $2, '2026-12-22', $3, $4)`,
+      [owner, habit, device, value],
+    );
+
+  it('hasil dua perangkat di hari yang sama diterima, dan ikut terhapus bersama kebiasaannya', async () => {
+    const id = await makeHabit();
+    await addDay(id, userId, 45, 'hp-a');
+    await addDay(id, userId, 20, 'hp-b');
+    await pg.query(`DELETE FROM public.habits WHERE id = $1`, [id]);
+    expect(await rows(`SELECT 1 FROM public.habit_days WHERE habit_id = $1`, [id])).toEqual([]);
+  });
+
+  it('hari tidak bisa menempel ke kebiasaan milik user lain', async () => {
+    const other = (
+      await rows<{ id: string }>(`INSERT INTO auth.users DEFAULT VALUES RETURNING id`)
+    )[0]!.id;
+    const id = await makeHabit();
+    await expect(addDay(id, other)).rejects.toThrow();
+  });
+
+  it('jadwal: bawaan setiap hari; nilai mustahil ditolak', async () => {
+    const id = await makeHabit();
+    expect(await rows(`SELECT weekdays, per_week FROM public.habits WHERE id = $1`, [id])).toEqual([
+      { weekdays: 127, per_week: 0 },
+    ]);
+    await expect(
+      pg.query(`UPDATE public.habits SET weekdays = 0 WHERE id = $1`, [id]),
+    ).rejects.toThrow(/weekdays_check/);
+    await expect(
+      pg.query(`UPDATE public.habits SET per_week = 8 WHERE id = $1`, [id]),
+    ).rejects.toThrow(/per_week_check/);
+  });
+
+  it('arah target dan nilai di luar batas ditolak', async () => {
+    await expect(makeHabit('kira-kira')).rejects.toThrow(/habits_goal_check/);
+    await expect(makeHabit('max', -1)).rejects.toThrow(/habits_target_check/);
+    const id = await makeHabit();
+    await expect(addDay(id, userId, -5)).rejects.toThrow(/habit_days_value_check/);
+  });
+});
+
+// -----------------------------------------------------------------------------------------
 // Vault gist: snippet multi-berkas, visibilitas, revisi
 // -----------------------------------------------------------------------------------------
 describe('Vault gist · snippet multi-berkas & visibilitas', () => {

@@ -11,6 +11,8 @@ const TABLES = [
   'task_lists',
   'tags',
   'pw_items',
+  'habits',
+  'habit_days',
   'config_files',
   // kontrol: TIDAK boleh disentuh walau sudah lama dihapus
   'wallets',
@@ -47,6 +49,8 @@ describe('purgeExpiredSupportRows', () => {
       'task_lists',
       'tags',
       'pw_items',
+      'habits',
+      'habit_days',
     ]) {
       sqlite.exec(`
         INSERT INTO ${t} VALUES ('lama', '2026-08-01T00:00:00.000Z');
@@ -62,6 +66,8 @@ describe('purgeExpiredSupportRows', () => {
         'task_lists',
         'tags',
         'pw_items',
+        'habits',
+        'habit_days',
       ])
         expect(ids(t), t).toEqual(['baru', 'hidup']);
     });

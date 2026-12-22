@@ -15,6 +15,8 @@ import {
   configFiles,
   configVersions,
   debts,
+  habitDays,
+  habits,
   journalEntries,
   notes,
   pwItems,
@@ -114,7 +116,8 @@ export function useTrashActions() {
  * kategori (budgets.category_id CASCADE) sengaja tidak termasuk.
  *   task_lists / debts / recurring_transactions → referensi masuk ber-ON DELETE SET NULL
  *   tags → taggings ikut terhapus (CASCADE) dan sudah dibersihkan saat tag dihapus
- *   budgets, pw_items → tidak ada yang mengacu
+ *   budgets, pw_items, habit_days → tidak ada yang mengacu
+ *   habits → habit_days ikut terhapus (CASCADE)
  */
 export async function purgeExpiredSupportRows(db: AppDatabase, cutoff: string) {
   await db
@@ -137,6 +140,11 @@ export async function purgeExpiredSupportRows(db: AppDatabase, cutoff: string) {
   await db
     .delete(pwItems)
     .where(and(isNotNull(pwItems.deleted_at), lt(pwItems.deleted_at, cutoff)));
+  // Kebiasaan (dicatat APK): habit_days ikut terhapus di server lewat CASCADE
+  await db
+    .delete(habitDays)
+    .where(and(isNotNull(habitDays.deleted_at), lt(habitDays.deleted_at, cutoff)));
+  await db.delete(habits).where(and(isNotNull(habits.deleted_at), lt(habits.deleted_at, cutoff)));
   await purgeExpiredConfigFiles(db, cutoff);
 }
 

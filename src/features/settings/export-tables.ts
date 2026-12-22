@@ -28,4 +28,7 @@ export const EXPORT_TABLES = [
   'config_versions',
   // Berkas publik: metadata (isi di R2). Memuat token tautan publik — perlakukan ekspor sebagai rahasia.
   'temp_files',
+  // Kebiasaan: hanya angka per hari (nama aplikasi & jam buka tidak pernah meninggalkan HP).
+  'habits',
+  'habit_days',
 ] as const;
