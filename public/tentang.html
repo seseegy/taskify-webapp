@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Taskify: aplikasi pribadi untuk tugas, jurnal, catatan, keuangan, dan brankas sandi."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Tentang Taskify</title>
+    <!-- Halaman publik tanpa login, dipakai sebagai App home page & Privacy policy di Google Cloud. -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #faf9f7;
+        --fg: #1c1b22;
+        --muted: #5d5a69;
+        --line: #dedbe6;
+        --accent: #4338ca;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #131218;
+          --fg: #eceaf2;
+          --muted: #aaa6b8;
+          --line: #35323f;
+          --accent: #a5b4fc;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          17px/1.65 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 42rem;
+        margin: 0 auto;
+        padding: 2.5rem 1.25rem 4rem;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      header img {
+        border-radius: 12px;
+      }
+      h1 {
+        font-size: 1.75rem;
+        line-height: 1.25;
+        margin: 0;
+      }
+      h2 {
+        font-size: 1.2rem;
+        margin: 2.25rem 0 0.5rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      section[lang='en'] {
+        border-top: 1px solid var(--line);
+        margin-top: 3rem;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.25rem;
+        margin-top: 2.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="/pwa-64x64.png" alt="" width="56" height="56" />
+        <h1>Taskify</h1>
+      </header>
+      <p>
+        Taskify adalah aplikasi pribadi untuk mengatur tugas, kalender, jurnal, catatan, keuangan,
+        potongan kode, dan sandi. Tersedia di web dan Android, dan tetap bisa dipakai tanpa
+        internet.
+      </p>
+      <h2>Yang bisa dilakukan</h2>
+      <ul>
+        <li>Tugas dengan pengingat, kalender, jurnal, dan catatan.</li>
+        <li>Pencatatan pemasukan, pengeluaran, anggaran, dan hutang.</li>
+        <li>Brankas sandi yang dienkripsi di perangkat sebelum disimpan.</li>
+        <li>Backup terenkripsi ke Google Drive milik pengguna (Android).</li>
+      </ul>
+      <h2>Penggunaan Google Drive</h2>
+      <p>
+        Fitur ini opsional. Bila dihubungkan, Taskify menyimpan berkas backup terenkripsi ke Google
+        Drive-mu dan membacanya kembali saat kamu memulihkan data. Izin yang diminta
+        (<code>drive.file</code>) hanya mencakup berkas yang dibuat Taskify sendiri; isi Drive
+        lainnya tidak bisa dilihat.
+      </p>
+      <section lang="en">
+        <h2>About Taskify</h2>
+        <p>
+          Taskify is a personal app for tasks, calendar, journal, notes, finances, code snippets and
+          passwords, on the web and Android. The Android app can optionally save encrypted backups
+          to the user's own Google Drive and read them back to restore data. It uses the
+          <code>drive.file</code> scope, so it can only access files it created.
+        </p>
+      </section>
+      <nav>
+        <a href="/privasi">Kebijakan privasi / Privacy policy</a>
+        <a href="/">Buka aplikasi</a>
+      </nav>
+    </main>
+  </body>
+</html>
