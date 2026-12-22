@@ -451,6 +451,8 @@ export const habits = sqliteTable('habits', {
   keywords: text('keywords').notNull(),
   notify: integer('notify').notNull(),
   position: real('position').notNull(),
+  weekdays: integer('weekdays').notNull(),
+  per_week: integer('per_week').notNull(),
 });
 
 export const habitDays = sqliteTable(

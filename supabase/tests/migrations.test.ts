@@ -2236,6 +2236,19 @@ describe('Kebiasaan · habits & habit_days', () => {
     await expect(addDay(id, other)).rejects.toThrow();
   });
 
+  it('jadwal: bawaan setiap hari; nilai mustahil ditolak', async () => {
+    const id = await makeHabit();
+    expect(await rows(`SELECT weekdays, per_week FROM public.habits WHERE id = $1`, [id])).toEqual([
+      { weekdays: 127, per_week: 0 },
+    ]);
+    await expect(
+      pg.query(`UPDATE public.habits SET weekdays = 0 WHERE id = $1`, [id]),
+    ).rejects.toThrow(/weekdays_check/);
+    await expect(
+      pg.query(`UPDATE public.habits SET per_week = 8 WHERE id = $1`, [id]),
+    ).rejects.toThrow(/per_week_check/);
+  });
+
   it('arah target dan nilai di luar batas ditolak', async () => {
     await expect(makeHabit('kira-kira')).rejects.toThrow(/habits_goal_check/);
     await expect(makeHabit('max', -1)).rejects.toThrow(/habits_target_check/);

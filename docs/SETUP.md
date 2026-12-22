@@ -668,7 +668,7 @@ semua itu gagal (404) walau snippet tetap tersimpan.
 
 Pelacak kebiasaan ada di APK; webapp baru menyinkronkan dan mengekspornya.
 
-1. **Migrasi** `20261222000100_habits.sql`: `pnpm db:push`. Hak baca PowerSync ikut diberikan.
+1. **Migrasi** `20261222000100_habits.sql` & `20261222000200_habit_schedule.sql`: `pnpm db:push`. Hak baca PowerSync ikut diberikan.
 2. **Sync Streams**: deploy ulang `powersync/sync-config.yaml` di PowerSync Dashboard. Ini TIDAK
    otomatis, dan harus dilakukan **sebelum** fitur dipakai: tanpa query `habits` & `habit_days`,
    kebiasaan yang baru dibuat menghilang dari HP setelah terunggah (datanya tetap ada di server dan
