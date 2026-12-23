@@ -38,10 +38,19 @@ const snippet = z.object({
 });
 type SnippetJson = z.infer<typeof snippet>;
 
+/**
+ * Snippet lama bisa belum punya baris berkas; isinya masih di snippets.language/code. Aplikasi menampilkannya
+ * sebagai satu berkas bernama `snippet.<ekstensi>`, begitu juga di sini. Id-nya meminjam id snippet.
+ */
+const LEGACY_NAME = `'snippet.' || case s.language ${LANGUAGES.filter((l) => l.ext[0])
+  .map((l) => `when '${l.value}' then '${l.ext[0]}'`)
+  .join(' ')} else 'txt' end`;
 const JSON_SNIPPET = `jsonb_build_object('id', s.id, 'title', s.title, 'description', s.description, 'is_favorite', s.is_favorite,
   'files', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name, 'language', x.language,
                                                          'length', char_length(x.code)) order by x.position, x.created_at, x.id)
-                       from public.snippet_files x where x.snippet_id = s.id and x.deleted_at is null), '[]'::jsonb),
+                       from public.snippet_files x where x.snippet_id = s.id and x.deleted_at is null),
+                    case when s.code <> '' then jsonb_build_array(jsonb_build_object('id', s.id, 'name', ${LEGACY_NAME},
+                      'language', s.language, 'length', char_length(s.code))) else '[]'::jsonb end),
   'in_trash', s.deleted_at is not null, 'updated_at', s.updated_at)`;
 
 const readSnippet = async (tx: Tx, id: string) =>
@@ -128,10 +137,10 @@ const listSnippets = defineTool({
     const rows = await tx.json<SnippetJson>(
       `select ${JSON_SNIPPET} as r from public.snippets s
         where s.deleted_at is null
-          and ($1::text is null or s.title ilike $1::text or s.description ilike $1::text
+          and ($1::text is null or s.title ilike $1::text or s.description ilike $1::text or s.code ilike $1::text
                or exists (select 1 from public.snippet_files q where q.snippet_id = s.id and q.deleted_at is null
                            and (q.name ilike $1::text or q.code ilike $1::text)))
-          and ($2::text is null or exists (select 1 from public.snippet_files q
+          and ($2::text is null or s.language = $2::text or exists (select 1 from public.snippet_files q
                 where q.snippet_id = s.id and q.deleted_at is null and q.language = $2::text))
         order by s.is_favorite desc, s.updated_at desc, s.id limit $3::int offset $4::int`,
       [
@@ -180,7 +189,9 @@ const getSnippet = defineTool({
     else {
       const bodies = await tx.json<{ id: string; code: string }>(
         `select jsonb_build_object('id', id, 'code', code) as r from public.snippet_files
-          where snippet_id = $1::text::uuid and deleted_at is null and ($2::text is null or id = $2::text::uuid)`,
+          where snippet_id = $1::text::uuid and deleted_at is null and ($2::text is null or id = $2::text::uuid)
+         union all
+         select jsonb_build_object('id', id, 'code', code) from public.snippets where id = $1::text::uuid`,
         [a.id, a.file === undefined ? null : wanted[0]!.id],
       );
       for (const x of wanted) {
@@ -284,11 +295,22 @@ const updateSnippet = defineTool({
         where id = $1::text::uuid and deleted_at is null for update`,
       [a.id, a.updated_at],
     );
-    const current = await readSnippet(tx, a.id);
+    let current = await readSnippet(tx, a.id);
     if (same === undefined || !current) throw notFound('Snippet');
     if (!same) throw conflict(current);
+    if (current.files[0]?.id === a.id && (a.files || a.remove_files)) {
+      // Snippet lama: jadikan isinya berkas dulu. Tanpa ini berkas baru menimpa kode lamanya (trigger cermin).
+      await tx.json(
+        `insert into public.snippet_files (id, snippet_id, name, language, code, position)
+         select $2::text::uuid, id, $3::text, language, code, 0 from public.snippets where id = $1::text::uuid
+         returning to_jsonb(true) as r`,
+        [a.id, crypto.randomUUID(), current.files[0].name],
+      );
+      current = (await readSnippet(tx, a.id))!;
+    }
 
-    const removed = [...new Set(a.remove_files ?? [])].map((n) => pickFile(current.files, n));
+    const existing = current.files;
+    const removed = [...new Set(a.remove_files ?? [])].map((n) => pickFile(existing, n));
     const writes = a.files ?? [];
     if (writes.some((x) => removed.some((r) => r.name === x.name)))
       throw new ToolError('invalid_input', 'Satu berkas tidak bisa diisi dan dibuang sekaligus.');
@@ -298,14 +320,14 @@ const updateSnippet = defineTool({
     );
     let next = (positions[0] ?? -1) + 1;
     const files = writes.map((x) =>
-      current.files.some((c) => c.name === x.name)
-        ? { ...x, id: pickFile(current.files, x.name).id, position: 0 }
+      existing.some((c) => c.name === x.name)
+        ? { ...x, id: pickFile(existing, x.name).id, position: 0 }
         : { ...x, id: crypto.randomUUID() as string, position: next++ },
     );
     const total =
-      current.files.length -
+      existing.length -
       removed.length +
-      files.filter((x) => !current.files.some((c) => c.id === x.id)).length;
+      files.filter((x) => !existing.some((c) => c.id === x.id)).length;
     if (total < 1 || total > MAX_FILES)
       throw new ToolError('invalid_input', `Snippet harus punya 1 sampai ${MAX_FILES} berkas.`);
 

@@ -179,6 +179,40 @@ describe('Snippet', () => {
     ).toEqual(['Oleh pemilik']);
   });
 
+  it('snippet lama tanpa baris berkas: terlihat, bisa diubah tanpa kehilangan kode, dan bisa diurungkan', async () => {
+    // Id terkecil & terbesar: urutan Urungkan tidak boleh bergantung pada urutan id.
+    for (const id of [
+      '00000000-0000-4000-8000-0000000000a1',
+      'ffffffff-ffff-4fff-8fff-ffffffffff01',
+    ]) {
+      await t.sql(
+        `insert into public.snippets (id, user_id, title, language, code) values ($1, $2, 'Lama', 'python', 'print(1)')`,
+        [id, me],
+      );
+      const read = await call(token, 'get_snippet', { id });
+      expect(read).toMatchObject({
+        snippet: { files: [{ name: 'snippet.py', language: 'python', length: 8 }] },
+        code: [{ name: 'snippet.py', code: 'print(1)' }],
+      });
+      expect((await call(token, 'search', { query: 'print(1)' })).results).toHaveLength(1);
+      const added = await call(token, 'update_snippet', {
+        id,
+        updated_at: read.snippet.updated_at,
+        files: [{ name: 'dua.txt', code: 'dua' }],
+      });
+      expect(added.snippet.files.map((x: Json) => x.name)).toEqual(['snippet.py', 'dua.txt']);
+      expect((await call(token, 'get_snippet', { id })).code.map((x: Json) => x.code)).toEqual([
+        'print(1)',
+        'dua',
+      ]);
+      await undoLast();
+      expect(await t.sql(`select language, code from public.snippets where id = $1`, [id])).toEqual(
+        [{ language: 'python', code: 'print(1)' }],
+      );
+      await t.sql(`delete from public.snippets where id = $1`, [id]);
+    }
+  });
+
   it('isi panjang diminta per berkas, tanpa kehilangan', async () => {
     const big = 'x'.repeat(45_000);
     const { snippet } = await make([

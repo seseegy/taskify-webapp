@@ -69,7 +69,7 @@ const search = defineTool({
         left join lateral (select x.name || ': ' || ${excerpt('x.code')} as excerpt from public.snippet_files x
                             where x.snippet_id = s.id and x.deleted_at is null and (x.name ilike $1::text or x.code ilike $1::text)
                             order by x.position limit 1) m on true
-        where s.deleted_at is null and (s.title ilike $1::text or s.description ilike $1::text or m.excerpt is not null)`);
+        where s.deleted_at is null and (s.title ilike $1::text or s.description ilike $1::text or s.code ilike $1::text or m.excerpt is not null)`);
       sources.push(`select 'project' as type, id, name as title, coalesce(left(description, 200), '') as excerpt, updated_at
         from public.code_projects where deleted_at is null and (name ilike $1::text or description ilike $1::text)`);
     }
