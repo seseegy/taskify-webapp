@@ -25,6 +25,7 @@
     "fn:deploy:files": "supabase functions deploy files --no-verify-jwt",
     "fn:deploy:tempfiles": "supabase functions deploy tempfiles --no-verify-jwt",
     "fn:deploy:snippets": "supabase functions deploy snippets --no-verify-jwt",
+    "fn:deploy:agents": "supabase functions deploy agents --no-verify-jwt && supabase functions deploy mcp --no-verify-jwt",
     "db:new": "supabase migration new",
     "db:push": "supabase db push",
     "db:types": "supabase gen types typescript --linked --schema public > src/lib/supabase.types.ts"
@@ -61,6 +62,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",
     "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/server": "2.6.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^26.6.4",
     "@types/prismjs": "^1.26.6",
@@ -72,6 +74,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",
     "globals": "^17.13.0",
+    "postgres": "3.4.7",
     "prettier": "^3.9.9",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "remark-parse": "^11.0.0",
@@ -85,6 +88,7 @@
     "vite-plugin-wasm": "^3.6.0",
     "vitest": "^5.0.3",
     "workbox-window": "^7.4.1",
-    "wrangler": "4.147.0"
+    "wrangler": "4.147.0",
+    "zod": "4.6.7"
   }
 }

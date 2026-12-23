@@ -406,6 +406,15 @@ verify_jwt = false
 [functions.snippets]
 verify_jwt = false
 
+# Agen AI (docs/mcptaskify.md). `mcp` memakai token buatan Taskify, bukan JWT; `agents` memeriksa JWT aal2 sendiri.
+[functions.mcp]
+verify_jwt = false
+import_map = "./functions/mcp/deno.json"
+
+[functions.agents]
+verify_jwt = false
+import_map = "./functions/agents/deno.json"
+
 [analytics]
 enabled = true
 port = 54327

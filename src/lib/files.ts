@@ -24,16 +24,7 @@ async function callFiles<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-/** "<user>/<lampiran>/<nama aman>" — format yang divalidasi Edge Function. */
-export function storageKey(userId: string, attachmentId: string, fileName: string) {
-  // Ganti pemisah path & karakter kontrol; nama tidak boleh diawali titik
-  const cleaned = [...fileName]
-    .map((c) => (c === '/' || c === '\\' || c.charCodeAt(0) < 32 ? '_' : c))
-    .join('')
-    .replace(/^\.+/, '_');
-  const safe = cleaned.slice(-200) || 'file';
-  return `${userId}/${attachmentId}/${safe}`;
-}
+export { storageKey } from '../../supabase/functions/_shared/ids.ts';
 
 export async function sha256Hex(blob: Blob): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());

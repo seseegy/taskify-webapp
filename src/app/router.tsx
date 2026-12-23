@@ -84,6 +84,12 @@ export const router = createBrowserRouter([
               })),
           },
           {
+            path: 'pengaturan/agen',
+            handle: { title: 'Agen AI' },
+            lazy: () =>
+              import('@/features/agents/AgentsPage').then((m) => ({ Component: m.AgentsPage })),
+          },
+          {
             path: 'review',
             handle: { title: 'Review' },
             lazy: () =>

@@ -1,6 +1,8 @@
 import { useQuery } from '@powersync/react';
 import {
   BellRing,
+  Bot,
+  ChevronRight,
   Download,
   Hash,
   Trash2,
@@ -58,6 +60,17 @@ export function SettingsPage() {
         <SecuritySection />
         <Section icon={Fingerprint} title="Verifikasi dua langkah" gradient="bg-gradient-sandi">
           <MfaSettings />
+        </Section>
+        <Section icon={Bot} title="Agen AI" gradient="bg-gradient-brand">
+          <p className="text-sm text-muted">
+            Izinkan Claude dan agen lain membaca dan mengisi tugas, catatan, Vault, dan berkasmu.
+          </p>
+          <Link
+            to="/pengaturan/agen"
+            className="mt-3 inline-flex h-9 items-center gap-1 rounded-xl px-3 text-sm font-semibold glass hover:bg-surface-strong"
+          >
+            Kelola agen <ChevronRight className="size-4" />
+          </Link>
         </Section>
         <Section icon={BellRing} title="Notifikasi pengingat" gradient="bg-gradient-journal">
           <NotificationSettings />

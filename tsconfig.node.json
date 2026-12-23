@@ -23,5 +23,11 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "pwa-assets.config.ts", "supabase/tests"]
+  "include": [
+    "vite.config.ts",
+    "vitest.config.ts",
+    "pwa-assets.config.ts",
+    "supabase/tests",
+    "supabase/functions/_shared/agent/server.ts"
+  ]
 }

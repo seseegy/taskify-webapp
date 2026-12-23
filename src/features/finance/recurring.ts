@@ -11,6 +11,9 @@
  * perangkat yang sama-sama memproses saat offline menghasilkan baris yang sama → tidak dobel.
  */
 import { occurrencesBetween, nextOccurrence } from '@/features/tasks/recurrence';
+import { deterministicUuid } from '../../../supabase/functions/_shared/ids.ts';
+
+export { deterministicUuid };
 import type { LocalDate } from '@/lib/date';
 
 export interface RecurringSchedule {
@@ -40,18 +43,6 @@ export function dueOccurrences(s: RecurringSchedule, today: LocalDate, max = 60)
   const dates = occurrencesBetween(s.rrule, s.start_on, s.next_run_on, until, max);
   const last = dates.at(-1) ?? s.next_run_on;
   return { dates, next: occurrenceAfter(s, last) };
-}
-
-/** UUID deterministik (format v8) dari string — via SHA-256. */
-export async function deterministicUuid(input: string): Promise<string> {
-  const hash = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input)),
-  );
-  const b = hash.slice(0, 16);
-  b[6] = (b[6]! & 0x0f) | 0x80; // versi 8
-  b[8] = (b[8]! & 0x3f) | 0x80; // varian RFC 4122
-  const hex = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 export const recurringTxId = (recurringId: string, date: LocalDate) =>

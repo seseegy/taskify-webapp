@@ -22,6 +22,8 @@ on:
           - files
           - send-reminders
           - snippets
+          - agents
+          - mcp
           - semua
 
 permissions:
@@ -60,13 +62,13 @@ jobs:
           FUNCTION: ${{ inputs.function }}
         run: |
           if [ "$FUNCTION" = "semua" ]; then
-            names="tempfiles files send-reminders snippets"
+            names="tempfiles files send-reminders snippets agents mcp"
           else
             names="$FUNCTION"
           fi
           for name in $names; do
             echo "::group::Deploy $name"
-            # Semua fungsi memeriksa login sendiri (JWT aal2 / x-cron-secret / tautan publik)
+            # Semua fungsi memeriksa login sendiri (JWT aal2 / x-cron-secret / tautan publik / token agen)
             supabase functions deploy "$name" --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt
             echo "::endgroup::"
           done
