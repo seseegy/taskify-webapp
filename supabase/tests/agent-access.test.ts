@@ -1,23 +1,24 @@
 /** Lapisan database: policy agen, pencatatan perubahan, dan Urungkan. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AgentClaims } from '../functions/_shared/agent/database.ts';
+import { SCOPES } from '../functions/_shared/agent/scopes.ts';
 import { startDatabase, type TestDatabase } from './agent-harness';
 
-const ALL = ['tasks:read', 'tasks:write', 'notes:read', 'notes:write'];
+const ALL: string[] = [...SCOPES];
 let t: TestDatabase;
 let me: string;
 let other: string;
 let tokenId: string;
 
-const claims = (scopes: string[], callId: string = crypto.randomUUID()): AgentClaims => ({
+const claims = (scopes: readonly string[], callId: string = crypto.randomUUID()): AgentClaims => ({
   userId: me,
   tokenId,
   callId,
   scopes,
 });
-const as = <T>(scopes: string[], sql: string, params: string[] = [], callId?: string) =>
+const as = <T>(scopes: readonly string[], sql: string, params: string[] = [], callId?: string) =>
   t.db.asAgent(claims(scopes, callId), (tx) => tx.json<T>(sql, params));
-const count = async (scopes: string[], table: string) =>
+const count = async (scopes: readonly string[], table: string) =>
   (await as<number>(scopes, `select to_jsonb(count(*)::int) as r from public.${table}`))[0];
 const note = async (user: string, title: string, content = 'isi') =>
   (

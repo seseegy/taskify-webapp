@@ -3,9 +3,17 @@ import type { z } from 'zod';
 import type { Tx } from './database.ts';
 import type { LocalDate } from '../local-date.ts';
 import type { Scope } from './scopes.ts';
+import type { Storage } from './storage.ts';
 
 export type ErrorCode =
-  'invalid_input' | 'not_found' | 'ambiguous' | 'conflict' | 'rate_limited' | 'internal';
+  | 'invalid_input'
+  | 'not_found'
+  | 'ambiguous'
+  | 'conflict'
+  | 'quota_full'
+  | 'not_uploaded'
+  | 'rate_limited'
+  | 'internal';
 
 /** Galat yang dijelaskan ke agen: pesannya harus memberi tahu cara memperbaikinya. */
 export class ToolError extends Error {
@@ -20,6 +28,10 @@ export class ToolError extends Error {
 
 export interface ToolContext {
   tx: Tx;
+  storage: Storage;
+  /** Asal webapp, untuk tautan publik. */
+  appOrigin: string;
+  userId: string;
   now: Date;
   today: LocalDate;
   tokenId: string;
@@ -41,7 +53,9 @@ export interface Tool {
   write: boolean;
   /** Dipanggil ulang dengan argumen sama tidak mengubah apa pun lagi. */
   idempotent: boolean;
-  entity?: 'task' | 'note';
+  /** Jatah tersendiri; bawaannya mengikuti `write`. */
+  bucket?: 'upload';
+  entity?: 'task' | 'note' | 'snippet' | 'project' | 'version' | 'file';
   input: z.ZodObject;
   output: z.ZodObject;
   run(ctx: ToolContext, args: never): Promise<ToolResult>;

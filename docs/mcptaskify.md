@@ -4,7 +4,7 @@ Agen AI (Claude Code, Claude, Cursor, dan lainnya) bisa membaca dan mengisi Task
 [Model Context Protocol](https://modelcontextprotocol.io). Contoh: "apa tugasku hari ini?", "catat makan
 siang 25 ribu", "simpan zip ini ke project Taskify sebagai v1.2.0".
 
-**Status:** tahap 0 selesai ([hasil](#tahap-0-uji-coba-teknis-tanpa-rilis)); tahap 1 selesai dibuat. Disusun 23 Desember 2026 dari kode `main` kedua repo.
+**Status:** tahap 0 selesai ([hasil](#tahap-0-uji-coba-teknis-tanpa-rilis)); tahap 1 dan 2 selesai dibuat. Disusun 23 Desember 2026 dari kode `main` kedua repo.
 
 Daftar isi: [1 Tujuan](#1-tujuan-dan-batas) · [2 Keputusan](#2-keputusan-utama) · [3 Arsitektur](#3-arsitektur) ·
 [4 Izin](#4-izin) · [5 Database](#5-database) · [6 Server](#6-server-mcp) · [7 Alat](#7-daftar-alat) ·
@@ -341,16 +341,17 @@ Nama alat berbahasa Inggris (kebiasaan umum MCP), deskripsinya menjelaskan istil
 
 ### Vault Kode
 
-| Alat                                      | Izin  | T   | Catatan                                                          |
-| ----------------------------------------- | ----- | --- | ---------------------------------------------------------------- |
-| `list_snippets`, `get_snippet`            | read  | 2   | Mendukung banyak berkas per snippet                              |
-| `save_snippet`                            | write | 2   | Buat atau ubah; revisi lama tetap tercatat oleh trigger yang ada |
-| `list_projects`, `get_project`            | read  | 2   | Riwayat versi: label, ukuran, tanggal, catatan                   |
-| `create_project`                          | write | 2   | Nama, deskripsi, URL repo                                        |
-| `start_version_upload`                    | write | 2   | Nama berkas, ukuran, label → tautan unggah 15 menit              |
-| `finish_version_upload`                   | write | 2   | Ukuran di R2 dicocokkan sebelum versi dianggap ada               |
-| `get_version_download`                    | read  | 2   | Tautan 10 menit                                                  |
-| `list_version_files`, `read_version_file` | read  | 5   | Isi zip tanpa mengunduh semuanya                                 |
+| Alat                                      | Izin  | T   | Catatan                                                                                       |
+| ----------------------------------------- | ----- | --- | --------------------------------------------------------------------------------------------- |
+| `list_snippets`, `get_snippet`            | read  | 2   | Mendukung banyak berkas per snippet                                                           |
+| `create_snippet`                          | write | 2   | Satu sampai 20 berkas                                                                         |
+| `update_snippet`                          | write | 2   | Berkas diganti menurut nama; yang tidak disebut tidak tersentuh. Ditolak bila tautannya aktif |
+| `list_projects`, `get_project`            | read  | 2   | Riwayat versi: label, ukuran, tanggal, catatan                                                |
+| `create_project`                          | write | 2   | Nama, deskripsi, URL repo                                                                     |
+| `start_version_upload`                    | write | 2   | Nama dan ukuran → tautan unggah 15 menit dan perintah siap pakai                              |
+| `finish_version_upload`                   | write | 2   | Label dan catatan; versi dicatat setelah zip terbukti sampai                                  |
+| `get_version_download`                    | read  | 2   | Tautan 10 menit                                                                               |
+| `list_version_files`, `read_version_file` | read  | 5   | Isi zip tanpa mengunduh semuanya                                                              |
 
 ### Berkas sementara
 
@@ -404,13 +405,22 @@ Nama alat berbahasa Inggris (kebiasaan umum MCP), deskripsinya menjelaskan istil
 ### Unggah versi project
 
 ```
-agen → start_version_upload {project, file_name, size, label}   → {upload_url, version_id}
-agen → PUT upload_url  (curl, ukuran harus persis)
-agen → finish_version_upload {version_id}                       → versi muncul di APK dan webapp
+agen → start_version_upload {project, file_name, size_bytes}            → {version_id, upload_command}
+agen → menjalankan upload_command (curl, ukuran harus persis)
+agen → finish_version_upload {project, version_id, file_name, label}    → versi muncul di APK dan webapp
 ```
 
-Yang tidak pernah diselesaikan dibersihkan pembersih `files` yang sudah ada setelah 2 hari. Unggah butuh agen
-yang bisa menjalankan perintah; chat biasa hanya bisa melihat daftar dan memberi tautan.
+Versi baru dicatat di langkah terakhir, jadi unggahan yang batal tidak meninggalkan entri rusak. Zip yang tidak
+pernah diselesaikan dibuang pembersih `files` yang sudah ada. Unggah butuh agen yang bisa menjalankan perintah;
+chat biasa hanya bisa melihat daftar dan memberi tautan.
+
+### Yang dijaga saat berbagi (tahap 2)
+
+- **Berkas dari agen selalu privat.** Bawaan tabel `temp_files` adalah publik, jadi database yang memaksanya.
+- **`files:share` diperiksa di server dan database**, termasuk untuk memperpanjang berkas yang sudah publik. Saat
+  dibagikan, tautannya selalu baru.
+- **Snippet yang tautannya aktif tidak bisa diubah agen**, karena isinya langsung terbaca pemegang tautan.
+- **Lampiran selain versi project tidak terlihat**, dan versi yang sudah ada tidak bisa diubah.
 
 ---
 
@@ -600,7 +610,7 @@ diurungkan, dan mencabut akses langsung berlaku.
 
 ### Tahap 2: Vault dan Berkas
 
-- [ ] Snippet, project, versi zip, berkas sementara, izin berbagi
+- [x] Snippet, project, versi zip, berkas sementara, izin berbagi
 
 **Selesai bila** agen bisa mengunggah zip sebagai versi baru dan membuat tautan berkas privat.
 

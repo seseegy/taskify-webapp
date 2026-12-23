@@ -3,6 +3,7 @@
   "specifiers": {
     "npm:@modelcontextprotocol/server@2.6.0": "2.6.0",
     "npm:@supabase/supabase-js@2": "2.121.0",
+    "npm:aws4fetch@1.0.20": "1.0.20",
     "npm:postgres@3.4.7": "3.4.7",
     "npm:rrule@2.8.1": "2.8.1",
     "npm:zod@4.6.7": "4.6.7"
@@ -69,6 +70,9 @@
         "@supabase/realtime-js",
         "@supabase/storage-js"
       ]
+    },
+    "aws4fetch@1.0.20": {
+      "integrity": "sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g=="
     },
     "iceberg-js@0.8.1": {
       "integrity": "sha512-1dhVQZXhcHje7798IVM+xoo/1ZdVfzOMIc8/rgVSijRK38EDqOJoGula9N/8ZI5RD8QTxNQtK/Gozpr+qUqRRA=="

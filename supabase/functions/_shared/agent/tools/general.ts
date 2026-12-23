@@ -33,7 +33,7 @@ const getContext = defineTool({
 });
 
 const hit = z.object({
-  type: z.enum(['task', 'note']),
+  type: z.enum(['task', 'note', 'snippet', 'project']),
   id: z.string(),
   title: z.string(),
   excerpt: z.string(),
@@ -47,7 +47,7 @@ const search = defineTool({
   name: 'search',
   title: 'Cari',
   description:
-    'Cari kata di judul dan isi semua bagian yang diizinkan. Buka hasilnya dengan get_task atau get_note.',
+    'Cari kata di judul dan isi semua bagian yang diizinkan. Buka hasilnya dengan get_task, get_note, get_snippet, atau get_project.',
   scope: null,
   write: false,
   idempotent: true,
@@ -62,6 +62,17 @@ const search = defineTool({
       sources.push(`select 'note' as type, id, coalesce(nullif(title, ''), 'Tanpa judul') as title,
         ${excerpt('content')} as excerpt, updated_at
         from public.notes where deleted_at is null and (title ilike $1::text or content ilike $1::text)`);
+    if (scopes.includes('vault:read')) {
+      // Cuplikan dari berkas pertama yang memuat kata itu.
+      sources.push(`select 'snippet' as type, s.id, s.title, coalesce(m.excerpt, s.description, '') as excerpt, s.updated_at
+        from public.snippets s
+        left join lateral (select x.name || ': ' || ${excerpt('x.code')} as excerpt from public.snippet_files x
+                            where x.snippet_id = s.id and x.deleted_at is null and (x.name ilike $1::text or x.code ilike $1::text)
+                            order by x.position limit 1) m on true
+        where s.deleted_at is null and (s.title ilike $1::text or s.description ilike $1::text or m.excerpt is not null)`);
+      sources.push(`select 'project' as type, id, name as title, coalesce(left(description, 200), '') as excerpt, updated_at
+        from public.code_projects where deleted_at is null and (name ilike $1::text or description ilike $1::text)`);
+    }
     const rows = sources.length
       ? await tx.json(
           `select to_jsonb(s) as r from (${sources.join(' union all ')}) s

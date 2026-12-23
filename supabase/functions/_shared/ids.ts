@@ -24,3 +24,14 @@ export const nextOccurrenceId = (seriesId: string, dueDate: LocalDate): Promise<
 /** ID salinan subtask untuk kejadian berikutnya (asal: subtask kejadian yang diselesaikan). */
 export const nextSubtaskId = (nextId: string, sourceSubtaskId: string): Promise<string> =>
   deterministicUuid(`taskify:task-next-sub:${nextId}:${sourceSubtaskId}`);
+
+/** "<user>/<lampiran>/<nama aman>" — format yang divalidasi Edge Function. */
+export function storageKey(userId: string, attachmentId: string, fileName: string) {
+  // Ganti pemisah path & karakter kontrol; nama tidak boleh diawali titik
+  const cleaned = [...fileName]
+    .map((c) => (c === '/' || c === '\\' || c.charCodeAt(0) < 32 ? '_' : c))
+    .join('')
+    .replace(/^\.+/, '_');
+  const safe = cleaned.slice(-200) || 'file';
+  return `${userId}/${attachmentId}/${safe}`;
+}

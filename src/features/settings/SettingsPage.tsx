@@ -63,7 +63,7 @@ export function SettingsPage() {
         </Section>
         <Section icon={Bot} title="Agen AI" gradient="bg-gradient-brand">
           <p className="text-sm text-muted">
-            Izinkan Claude dan agen lain membaca dan mengisi tugas serta catatanmu.
+            Izinkan Claude dan agen lain membaca dan mengisi tugas, catatan, Vault, dan berkasmu.
           </p>
           <Link
             to="/pengaturan/agen"

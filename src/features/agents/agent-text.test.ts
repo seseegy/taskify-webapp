@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   accessOf,
   ago,
+  canShare,
   describeCall,
   describeExpiry,
   describeScopes,
+  PRESETS,
   setupFor,
   stateOf,
   withAccess,
+  withShare,
 } from './agent-text';
 
 const NOW = Date.parse('2026-12-23T03:00:00Z');
@@ -33,6 +36,20 @@ describe('izin', () => {
   });
 });
 
+describe('izin membagikan', () => {
+  it('menyertakan menulis, bertahan saat akses tetap menulis, dan hilang saat diturunkan', () => {
+    const share = withShare([], 'files', true);
+    expect(share).toEqual(['files:read', 'files:write', 'files:share']);
+    expect(canShare(withAccess(share, 'files', 'write'), 'files')).toBe(true);
+    expect(withAccess(share, 'files', 'read')).toEqual(['files:read']);
+    expect(withShare(share, 'files', false)).toEqual(['files:read', 'files:write']);
+    expect(describeScopes(share)).toBe('Berkas (bisa membagikan)');
+  });
+  it('tidak ada paket siap pakai yang bisa membagikan', () => {
+    expect(PRESETS.some((p) => canShare(p.scopes, 'files'))).toBe(false);
+  });
+});
+
 describe('waktu', () => {
   it('keadaan mengikuti masa berlaku', () => {
     expect(
@@ -54,7 +71,7 @@ describe('waktu', () => {
 describe('teks', () => {
   it('alat baru yang belum dikenal tetap punya kalimat', () => {
     expect(describeCall({ tool: 'create_task' })).toBe('membuat tugas');
-    expect(describeCall({ tool: 'share_file' })).toBe('menjalankan share_file');
+    expect(describeCall({ tool: 'alat_baru' })).toBe('menjalankan alat_baru');
   });
   it('token tidak pernah ditaruh di alamat', () => {
     const url = 'https://x.test/functions/v1/mcp?forceFunctionRegion=r';

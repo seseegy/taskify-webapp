@@ -20,7 +20,7 @@ export interface AgentCall {
   agent_id: string;
   agent_name: string;
   tool: string;
-  entity_type: 'task' | 'note' | null;
+  entity_type: 'task' | 'note' | 'snippet' | 'project' | 'version' | 'file' | null;
   entity_id: string | null;
   /** null = itemnya sudah dihapus permanen. */
   title: string | null;

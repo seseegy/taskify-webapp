@@ -678,9 +678,10 @@ Pelacak kebiasaan ada di APK; webapp baru menyinkronkan dan mengekspornya.
 
 Rancangan, izin, dan alasan keamanannya: [mcptaskify.md](mcptaskify.md).
 
-1. **Migrasi** `20261223000100_agent_access.sql` (`pnpm db:push`). Hanya menambah; webapp dan APK lama tidak
+1. **Migrasi** `20261223000100_agent_access.sql` dan `20261223000200_agent_vault_files.sql` (`pnpm db:push`). Hanya menambah; webapp dan APK lama tidak
    terpengaruh. Pembersihan harian dijadwalkan sendiri bila `pg_cron` aktif.
-2. **Edge Function**: `pnpm fn:deploy:agents`. Tidak ada secret baru; keduanya memakai `SUPABASE_DB_URL` bawaan.
+2. **Edge Function**: `pnpm fn:deploy:agents`. Memakai `SUPABASE_DB_URL` bawaan
+   dan secret `R2_*` yang sama dengan §8. Bila alamat webapp bukan `tasklfy.my.id`, isi secret `APP_ORIGIN`.
 3. **Webapp**: bila databasemu bukan di Seoul, ganti `DATABASE_REGION` di `src/features/agents/agents-api.ts`.
    Wilayah yang salah membuat setiap perintah agen jauh lebih lambat.
 4. Buat token di **Pengaturan → Agen AI**, lalu ikuti petunjuk di layarnya.

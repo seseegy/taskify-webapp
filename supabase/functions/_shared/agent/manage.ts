@@ -140,14 +140,17 @@ export async function manage(
         tx.json<{ created_at: string }>(
           `select jsonb_build_object('id', c.id, 'agent_id', c.token_id, 'agent_name', a.name, 'tool', c.tool,
                     'entity_type', c.entity_type, 'entity_id', c.entity_id,
-                    'title', case c.entity_type when 'task' then t.title
-                                                when 'note' then coalesce(nullif(n.title, ''), 'Catatan tanpa judul') end,
+                    'title', case c.entity_type
+                      when 'task' then (select x.title from public.tasks x where x.id = c.entity_id and x.user_id = c.user_id)
+                      when 'note' then (select coalesce(nullif(x.title, ''), 'Catatan tanpa judul') from public.notes x where x.id = c.entity_id and x.user_id = c.user_id)
+                      when 'snippet' then (select x.title from public.snippets x where x.id = c.entity_id and x.user_id = c.user_id)
+                      when 'project' then (select x.name from public.code_projects x where x.id = c.entity_id and x.user_id = c.user_id)
+                      when 'version' then (select x.file_name from public.attachments x where x.id = c.entity_id and x.user_id = c.user_id)
+                      when 'file' then (select x.file_name from public.temp_files x where x.id = c.entity_id and x.user_id = c.user_id) end,
                     'error_code', c.error_code, 'undone_at', c.undone_at, 'created_at', c.created_at,
                     'can_undo', c.undone_at is null and exists (select 1 from public.agent_changes x where x.call_id = c.id)) as r
              from public.agent_calls c
              join public.agent_tokens a on a.id = c.token_id
-             left join public.tasks t on c.entity_type = 'task' and t.id = c.entity_id and t.user_id = c.user_id
-             left join public.notes n on c.entity_type = 'note' and n.id = c.entity_id and n.user_id = c.user_id
             where c.user_id = $1::text::uuid and ($2::text is null or c.token_id = $2::text::uuid)
               and ($3::text is null or c.created_at < $3::text::timestamptz)
               and ($4::text::boolean or (c.is_write and c.error_code is null))

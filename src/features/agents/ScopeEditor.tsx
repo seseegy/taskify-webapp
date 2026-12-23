@@ -1,6 +1,7 @@
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Switch } from '@/components/ui/Switch';
 import { SCOPE_AREAS, type Scope } from '../../../supabase/functions/_shared/agent/scopes.ts';
-import { accessOf, withAccess, type Access } from './agent-text';
+import { accessOf, canShare, withAccess, withShare, type Access } from './agent-text';
 
 const OPTIONS: { value: Access; label: string }[] = [
   { value: 'none', label: 'Mati' },
@@ -27,6 +28,15 @@ export function ScopeEditor({
             options={OPTIONS}
             onChange={(access) => onChange(withAccess(value, area.key, access))}
           />
+          {area.canShare && accessOf(value, area.key) === 'write' && (
+            <Switch
+              className="mt-3"
+              label="Boleh membagikan ke publik"
+              hint="Agen bisa membuka berkas untuk siapa pun yang punya tautannya. Biarkan mati kecuali perlu: agen yang terkecoh bisa membagikan isi yang salah."
+              checked={canShare(value, area.key)}
+              onChange={(share) => onChange(withShare(value, area.key, share))}
+            />
+          )}
         </div>
       ))}
     </div>

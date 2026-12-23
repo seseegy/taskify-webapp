@@ -8,17 +8,25 @@ import type { Agent, AgentCall } from './agents-api';
 
 export type Access = 'none' | 'read' | 'write';
 
-export const accessOf = (scopes: readonly Scope[], area: string): Access =>
-  scopes.includes(`${area}:write` as Scope)
-    ? 'write'
-    : scopes.includes(`${area}:read` as Scope)
-      ? 'read'
-      : 'none';
+const has = (scopes: readonly Scope[], scope: string) =>
+  (scopes as readonly string[]).includes(scope);
 
+export const accessOf = (scopes: readonly Scope[], area: string): Access =>
+  has(scopes, `${area}:write`) ? 'write' : has(scopes, `${area}:read`) ? 'read' : 'none';
+
+/** Menurunkan akses juga mencabut izin membagikan. */
 export function withAccess(scopes: readonly Scope[], area: string, access: Access): Scope[] {
   const rest = scopes.filter((s) => !s.startsWith(`${area}:`));
-  return normalizeScopes(access === 'none' ? rest : [...rest, `${area}:${access}`]);
+  const keep = access === 'write' && canShare(scopes, area) ? [`${area}:share`] : [];
+  return normalizeScopes(access === 'none' ? rest : [...rest, `${area}:${access}`, ...keep]);
 }
+
+export const canShare = (scopes: readonly Scope[], area: string) => has(scopes, `${area}:share`);
+
+export const withShare = (scopes: readonly Scope[], area: string, share: boolean): Scope[] =>
+  normalizeScopes(
+    share ? [...scopes, `${area}:share`] : scopes.filter((s) => s !== `${area}:share`),
+  );
 
 export interface Preset {
   key: string;
@@ -34,24 +42,32 @@ export const PRESETS: Preset[] = [
     scopes: normalizeScopes(['tasks:write', 'notes:write']),
   },
   {
+    key: 'coding',
+    label: 'Agen ngoding',
+    detail: 'Asisten harian, ditambah Vault Kode dan Berkas',
+    scopes: normalizeScopes(['tasks:write', 'notes:write', 'vault:write', 'files:write']),
+  },
+  {
     key: 'read',
     label: 'Hanya baca',
-    detail: 'Bisa melihat, tidak bisa mengubah apa pun',
-    scopes: normalizeScopes(['tasks:read', 'notes:read']),
+    detail: 'Bisa melihat semuanya, tidak bisa mengubah apa pun',
+    scopes: normalizeScopes(['tasks:read', 'notes:read', 'vault:read', 'files:read']),
   },
 ];
 
-/** "Tugas dan Catatan" · "Tugas; Catatan (baca saja)" */
+/** "Tugas, Catatan" · "Tugas, Catatan (baca saja)" · "Berkas (bisa membagikan)" */
 export function describeScopes(scopes: readonly Scope[]): string {
   const areas = SCOPE_AREAS.map((a) => ({
     label: a.label,
     access: accessOf(scopes, a.key),
+    share: canShare(scopes, a.key),
   })).filter((a) => a.access !== 'none');
   if (areas.length === 0) return 'Tanpa izin';
   const readOnly = areas.every((a) => a.access === 'read');
-  const names = areas.map((a) =>
-    !readOnly && a.access === 'read' ? `${a.label} (baca saja)` : a.label,
-  );
+  const names = areas.map((a) => {
+    if (a.share) return `${a.label} (bisa membagikan)`;
+    return !readOnly && a.access === 'read' ? `${a.label} (baca saja)` : a.label;
+  });
   return names.join(', ') + (readOnly ? ' · baca saja' : '');
 }
 
@@ -88,6 +104,15 @@ const VERBS: Record<string, string> = {
   create_note: 'membuat catatan',
   append_note: 'menambah isi catatan',
   update_note: 'mengubah catatan',
+  create_snippet: 'menyimpan snippet',
+  update_snippet: 'mengubah snippet',
+  create_project: 'membuat project',
+  start_version_upload: 'mulai mengunggah versi project',
+  finish_version_upload: 'menambah versi project',
+  start_file_upload: 'mulai mengunggah berkas',
+  finish_file_upload: 'mengunggah berkas',
+  update_file: 'mengubah berkas',
+  share_file: 'membagikan berkas ke publik',
 };
 /** Alat yang belum dikenal versi webapp ini tetap punya kalimat. */
 export const describeCall = (call: Pick<AgentCall, 'tool'>) =>

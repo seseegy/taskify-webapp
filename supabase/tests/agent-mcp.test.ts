@@ -3,65 +3,28 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { nextOccurrenceId } from '../functions/_shared/ids.ts';
 import { manage, ManageError } from '../functions/_shared/agent/manage.ts';
 import { createServer, TOOLS } from '../functions/_shared/agent/server.ts';
+import { APP, client, fakeStorage, parse, request, type Json } from './agent-client';
 import { startDatabase, type TestDatabase } from './agent-harness';
 
 const NOW = new Date('2026-12-23T03:00:00Z'); // Rabu 10.00 WIB
 const TODAY = '2026-12-23';
 const ALL = ['tasks:read', 'tasks:write', 'notes:read', 'notes:write'];
-type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-
+/** `write` & `share` membawa izin di bawahnya. */
+const EVERYTHING = ['tasks:write', 'notes:write', 'vault:write', 'files:share'];
 let t: TestDatabase;
 let me: string;
 let handle: (req: Request) => Promise<Response>;
 const logs: unknown[] = [];
 
-const request = (
-  body: unknown,
-  token?: string,
-  headers: Record<string, string> = {},
-  url = 'https://x.test/mcp',
-) =>
-  new Request(url, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    },
-    body: typeof body === 'string' ? body : JSON.stringify(body),
-  });
-const parse = async (res: Response): Promise<Json> => {
-  const text = await res.text();
-  return JSON.parse(text.startsWith('{') ? text : text.slice(text.indexOf('data: ') + 6)) as Json;
-};
-const rpc = async (token: string, method: string, params: Json = {}) =>
-  parse(
-    await handle(
-      request({ jsonrpc: '2.0', id: 1, method, params }, token, {
-        'mcp-protocol-version': '2025-11-25',
-        'user-agent': 'uji/1.0',
-      }),
-    ),
-  );
-const call = async (token: string, name: string, args: Json = {}): Promise<Json> => {
-  const { result, error } = await rpc(token, 'tools/call', { name, arguments: args });
-  if (error) return { rpc_error: error };
-  const text = JSON.parse(
-    /^\{/.test(result.content[0].text)
-      ? result.content[0].text
-      : JSON.stringify({ message: result.content[0].text }),
-  ) as Json;
-  if (result.isError) return { failed: true, ...text };
-  expect(result.structuredContent).toEqual(text);
-  return text;
-};
+const { rpc, call } = client(() => handle);
+const { storage } = fakeStorage();
+const base = { storage, appOrigin: APP };
 /** Akun & agen baru per tes, jadi batas laju dan data tidak saling memengaruhi. */
 let agent: { id: string; token: string };
 
 beforeAll(async () => {
   t = await startDatabase();
-  handle = createServer({ db: t.db, now: () => NOW, log: (m, d) => logs.push([m, d]) });
+  handle = createServer({ ...base, db: t.db, now: () => NOW, log: (m, d) => logs.push([m, d]) });
 }, 60_000);
 beforeEach(async () => {
   me = await t.newUser();
@@ -117,6 +80,7 @@ describe('pintu masuk', () => {
       ).status,
     ).toBe(413);
     const off = createServer({
+      ...base,
       db: {
         asAgent: () => {
           throw new Error('db');
@@ -143,10 +107,11 @@ describe('pintu masuk', () => {
       'io.modelcontextprotocol/clientInfo': { name: 'x', version: '1' },
       'io.modelcontextprotocol/clientCapabilities': {},
     };
+    const full = await t.newAgent(me, EVERYTHING);
     const res = await handle(
       request(
         { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: meta } },
-        agent.token,
+        full.token,
         { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/list' },
       ),
     );
@@ -193,6 +158,7 @@ describe('pintu masuk', () => {
   it('banyak token salah dari satu alamat diblokir sebelum menyentuh database', async () => {
     let hits = 0;
     const guarded = createServer({
+      ...base,
       now: () => NOW,
       db: {
         ...t.db,
@@ -213,6 +179,7 @@ describe('pintu masuk', () => {
 
   it('galat tak terduga tidak membocorkan rincian, dan token tidak pernah masuk log', async () => {
     const broken = createServer({
+      ...base,
       now: () => NOW,
       log: (m, d) => logs.push([m, String(d)]),
       db: { ...t.db, asAgent: () => Promise.reject(new Error('relation "rahasia" missing')) },

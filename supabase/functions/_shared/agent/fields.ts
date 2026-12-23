@@ -83,3 +83,6 @@ export const conflict = (current: unknown) =>
     'Item ini sudah berubah sejak kamu membacanya. Periksa isi terbaru di `current`, lalu ulangi dengan updated_at yang baru.',
     { current },
   );
+
+/** Siap ditempel agen yang punya terminal. `curl -T` mengirim ukuran berkas, yang ikut ditandatangani di URL. */
+export const uploadCommand = (url: string) => `curl -fsS -T "<path berkas>" "${url}"`;
