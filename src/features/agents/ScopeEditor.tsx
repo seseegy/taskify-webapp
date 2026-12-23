@@ -28,6 +28,11 @@ export function ScopeEditor({
             options={OPTIONS}
             onChange={(access) => onChange(withAccess(value, area.key, access))}
           />
+          {area.personal && accessOf(value, area.key) !== 'none' && (
+            <p className="mt-2 text-xs text-muted">
+              Data pribadi. Yang dibaca agen ikut terkirim ke penyedia AI-nya.
+            </p>
+          )}
           {area.canShare && accessOf(value, area.key) === 'write' && (
             <Switch
               className="mt-3"

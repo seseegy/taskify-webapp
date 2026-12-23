@@ -146,7 +146,10 @@ export async function manage(
                       when 'snippet' then (select x.title from public.snippets x where x.id = c.entity_id and x.user_id = c.user_id)
                       when 'project' then (select x.name from public.code_projects x where x.id = c.entity_id and x.user_id = c.user_id)
                       when 'version' then (select x.file_name from public.attachments x where x.id = c.entity_id and x.user_id = c.user_id)
-                      when 'file' then (select x.file_name from public.temp_files x where x.id = c.entity_id and x.user_id = c.user_id) end,
+                      when 'file' then (select x.file_name from public.temp_files x where x.id = c.entity_id and x.user_id = c.user_id)
+                      when 'transaction' then (select coalesce(nullif(x.title, ''), 'Transaksi') || ' Rp' || replace(to_char(x.amount, 'FM999,999,999,999,999'), ',', '.') from public.transactions x where x.id = c.entity_id and x.user_id = c.user_id)
+                      when 'journal' then (select 'Jurnal ' || to_char(x.entry_date, 'DD-MM-YYYY') from public.journal_entries x where x.id = c.entity_id and x.user_id = c.user_id)
+                      when 'habit' then (select x.name from public.habits x where x.id = c.entity_id and x.user_id = c.user_id) end,
                     'error_code', c.error_code, 'undone_at', c.undone_at, 'created_at', c.created_at,
                     'can_undo', c.undone_at is null and exists (select 1 from public.agent_changes x where x.call_id = c.id)) as r
              from public.agent_calls c

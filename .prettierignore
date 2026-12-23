@@ -9,3 +9,5 @@ src/lib/supabase.types.ts
 # kalau ikut dicek Prettier, `pnpm check` gagal setiap kali file itu diperbarui (docs/SETUP.md §15).
 android/twa-manifest.json
 public/.well-known/assetlinks.json
+# Dihasilkan kode Kotlin APK (lihat supabase/functions/_shared/habits.ts)
+supabase/tests/fixtures

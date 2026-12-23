@@ -55,7 +55,16 @@ export interface Tool {
   idempotent: boolean;
   /** Jatah tersendiri; bawaannya mengikuti `write`. */
   bucket?: 'upload';
-  entity?: 'task' | 'note' | 'snippet' | 'project' | 'version' | 'file';
+  entity?:
+    | 'task'
+    | 'note'
+    | 'snippet'
+    | 'project'
+    | 'version'
+    | 'file'
+    | 'transaction'
+    | 'journal'
+    | 'habit';
   input: z.ZodObject;
   output: z.ZodObject;
   run(ctx: ToolContext, args: never): Promise<ToolResult>;

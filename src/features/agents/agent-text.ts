@@ -34,6 +34,7 @@ export interface Preset {
   detail: string;
   scopes: Scope[];
 }
+/** Keuangan, Jurnal, dan Kebiasaan sengaja tidak ada di paket mana pun: harus dinyalakan sendiri. */
 export const PRESETS: Preset[] = [
   {
     key: 'daily',
@@ -50,7 +51,7 @@ export const PRESETS: Preset[] = [
   {
     key: 'read',
     label: 'Hanya baca',
-    detail: 'Bisa melihat semuanya, tidak bisa mengubah apa pun',
+    detail: 'Melihat tugas, catatan, Vault Kode, dan Berkas tanpa mengubah',
     scopes: normalizeScopes(['tasks:read', 'notes:read', 'vault:read', 'files:read']),
   },
 ];
@@ -113,6 +114,11 @@ const VERBS: Record<string, string> = {
   finish_file_upload: 'mengunggah berkas',
   update_file: 'mengubah berkas',
   share_file: 'membagikan berkas ke publik',
+  add_transaction: 'mencatat transaksi',
+  update_transaction: 'mengubah transaksi',
+  create_journal_entry: 'menulis jurnal',
+  append_journal_entry: 'menambah isi jurnal',
+  tick_habit: 'mengisi kebiasaan',
 };
 /** Alat yang belum dikenal versi webapp ini tetap punya kalimat. */
 export const describeCall = (call: Pick<AgentCall, 'tool'>) =>

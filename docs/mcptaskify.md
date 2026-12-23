@@ -616,7 +616,11 @@ diurungkan, dan mencabut akses langsung berlaku.
 
 ### Tahap 3: Keuangan, Jurnal, Kebiasaan
 
-- [ ] Alat dan izin, dengan angka yang sama persis seperti di aplikasi
+- [x] Alat dan izin, dengan angka yang sama persis seperti di aplikasi
+
+Penilaian kebiasaan diuji terhadap kasus acak yang dihitung kode Kotlin APK. Transfer, hutang, dan transaksi
+berulang tidak bisa ditulis agen; dompet, kategori, dan anggaran hanya dibaca. Ketiga izin ini tidak ada di
+paket siap pakai.
 
 **Selesai bila** `finance_summary` cocok dengan halaman Keuangan pada data uji.
 

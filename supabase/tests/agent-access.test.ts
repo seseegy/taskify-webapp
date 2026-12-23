@@ -64,17 +64,49 @@ describe('policy agen', () => {
     expect(bad).toEqual([]);
   });
 
-  it('dengan semua izin pun, agen hanya melihat tugas, daftar, dan catatan', async () => {
-    await note(me, 'terlihat');
-    const tables = await t.sql<{ relname: string }>(
-      `select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'`,
-    );
-    const open: string[] = [];
-    for (const { relname } of tables) {
-      const n = await count(ALL, relname).catch(() => 0); // tanpa hak sama sekali = tertutup
-      if (n) open.push(relname);
-    }
-    expect(open).toEqual(['notes']); // dompet, kategori & pengaturan bawaan akun baru tetap tertutup
+  it('dengan SEMUA izin pun, hanya tabel ini yang terbaca, dan hanya ini yang bisa ditulis', async () => {
+    const open = async (policy: string, column: string) =>
+      (
+        await t.sql<{ t: string }>(
+          `select c.relname as t from pg_policy p join pg_class c on c.oid = p.polrelid
+            where p.polname = $1 and pg_get_expr(p.${column}, p.polrelid) like '%agent_can%' order by 1`,
+          [policy],
+        )
+      ).map((r) => r.t);
+    expect(await open('agent_select', 'polqual')).toEqual([
+      'attachments',
+      'budgets',
+      'categories',
+      'code_projects',
+      'habit_days',
+      'habits',
+      'journal_entries',
+      'notes',
+      'snippet_files',
+      'snippets',
+      'task_lists',
+      'tasks',
+      'temp_files',
+      'transactions',
+      'wallets',
+    ]);
+    const writable = [
+      'code_projects',
+      'habit_days',
+      'journal_entries',
+      'notes',
+      'snippet_files',
+      'snippets',
+      'tasks',
+      'transactions',
+    ];
+    expect(await open('agent_update', 'polqual')).toEqual(writable);
+    expect(await open('agent_insert', 'polwithcheck')).toEqual(['attachments', ...writable]);
+    expect(await open('agent_delete', 'polqual')).toEqual([]);
+    // Dicoba sungguhan: tabel tertutup kosong walau akun baru sudah punya pengaturan bawaan.
+    expect(await count(ALL, 'user_settings')).toBe(0);
+    expect(await count(ALL, 'wallets')).toBe(2);
+    expect(await count(['tasks:read', 'notes:read'], 'wallets')).toBe(0);
   });
 
   it('tiap izin hanya membuka bagiannya', async () => {

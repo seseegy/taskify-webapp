@@ -12,6 +12,7 @@ import {
   withAccess,
   withShare,
 } from './agent-text';
+import { SCOPE_AREAS } from '../../../supabase/functions/_shared/agent/scopes.ts';
 
 const NOW = Date.parse('2026-12-23T03:00:00Z');
 const after = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
@@ -84,4 +85,18 @@ describe('teks', () => {
       mcpServers: { taskify: { url } },
     });
   });
+});
+
+it('data pribadi tidak masuk paket siap pakai, dan setiap alat yang menulis punya kalimat', async () => {
+  const personal = SCOPE_AREAS.filter((a) => a.personal).map((a) => a.key);
+  expect(personal).toEqual(['finance', 'journal', 'habits']);
+  for (const p of PRESETS)
+    for (const area of personal) expect(accessOf(p.scopes, area), p.key).toBe('none');
+  const { financeTools } =
+    await import('../../../supabase/functions/_shared/agent/tools/finance.ts');
+  const { journalTools } =
+    await import('../../../supabase/functions/_shared/agent/tools/journal.ts');
+  const { habitTools } = await import('../../../supabase/functions/_shared/agent/tools/habits.ts');
+  for (const tool of [...financeTools, ...journalTools, ...habitTools].filter((t) => t.write))
+    expect(describeCall({ tool: tool.name })).not.toContain(tool.name);
 });

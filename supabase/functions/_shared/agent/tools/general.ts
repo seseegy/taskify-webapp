@@ -33,7 +33,7 @@ const getContext = defineTool({
 });
 
 const hit = z.object({
-  type: z.enum(['task', 'note', 'snippet', 'project']),
+  type: z.enum(['task', 'note', 'snippet', 'project', 'journal', 'transaction']),
   id: z.string(),
   title: z.string(),
   excerpt: z.string(),
@@ -47,7 +47,7 @@ const search = defineTool({
   name: 'search',
   title: 'Cari',
   description:
-    'Cari kata di judul dan isi semua bagian yang diizinkan. Buka hasilnya dengan get_task, get_note, get_snippet, atau get_project.',
+    'Cari kata di judul dan isi semua bagian yang diizinkan. Buka hasilnya dengan get_task, get_note, get_snippet, get_project, atau get_journal_entry. Untuk transaksi pakai list_transactions dengan kata yang sama.',
   scope: null,
   write: false,
   idempotent: true,
@@ -73,6 +73,15 @@ const search = defineTool({
       sources.push(`select 'project' as type, id, name as title, coalesce(left(description, 200), '') as excerpt, updated_at
         from public.code_projects where deleted_at is null and (name ilike $1::text or description ilike $1::text)`);
     }
+    if (scopes.includes('journal:read'))
+      sources.push(`select 'journal' as type, id, entry_date::text || coalesce(' · ' || nullif(title, ''), '') as title,
+        ${excerpt('content')} as excerpt, updated_at
+        from public.journal_entries where deleted_at is null and (title ilike $1::text or content ilike $1::text)`);
+    if (scopes.includes('finance:read'))
+      sources.push(`select 'transaction' as type, t.id, coalesce(nullif(t.title, ''), c.name, t.kind) as title,
+        t.occurred_on::text || ' · ' || t.kind || ' · Rp' || t.amount || coalesce(' · ' || nullif(t.note, ''), '') as excerpt, t.updated_at
+        from public.transactions t left join public.categories c on c.id = t.category_id
+        where t.deleted_at is null and (t.title ilike $1::text or t.note ilike $1::text or c.name ilike $1::text)`);
     const rows = sources.length
       ? await tx.json(
           `select to_jsonb(s) as r from (${sources.join(' union all ')}) s

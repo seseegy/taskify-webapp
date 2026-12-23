@@ -10,7 +10,15 @@ const NOW = new Date('2026-12-23T03:00:00Z'); // Rabu 10.00 WIB
 const TODAY = '2026-12-23';
 const ALL = ['tasks:read', 'tasks:write', 'notes:read', 'notes:write'];
 /** `write` & `share` membawa izin di bawahnya. */
-const EVERYTHING = ['tasks:write', 'notes:write', 'vault:write', 'files:share'];
+const EVERYTHING = [
+  'tasks:write',
+  'notes:write',
+  'vault:write',
+  'files:share',
+  'finance:write',
+  'journal:write',
+  'habits:write',
+];
 let t: TestDatabase;
 let me: string;
 let handle: (req: Request) => Promise<Response>;

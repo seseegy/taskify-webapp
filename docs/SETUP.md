@@ -678,8 +678,8 @@ Pelacak kebiasaan ada di APK; webapp baru menyinkronkan dan mengekspornya.
 
 Rancangan, izin, dan alasan keamanannya: [mcptaskify.md](mcptaskify.md).
 
-1. **Migrasi** `20261223000100_agent_access.sql` `20261223000200_agent_vault_files.sql`, dan
-   `20261223000300_agent_undo_order.sql` (`pnpm db:push`). Hanya menambah; webapp dan APK lama tidak
+1. **Migrasi** `20261223000100_agent_access.sql` sampai
+   `20261223000400_agent_finance_journal_habits.sql` (`pnpm db:push`). Hanya menambah; webapp dan APK lama tidak
    terpengaruh. Pembersihan harian dijadwalkan sendiri bila `pg_cron` aktif.
 2. **Edge Function**: `pnpm fn:deploy:agents`. Memakai `SUPABASE_DB_URL` bawaan
    dan secret `R2_*` yang sama dengan §8. Bila alamat webapp bukan `tasklfy.my.id`, isi secret `APP_ORIGIN`.

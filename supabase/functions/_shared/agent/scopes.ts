@@ -10,6 +10,12 @@ export const SCOPES = [
   'files:read',
   'files:write',
   'files:share',
+  'finance:read',
+  'finance:write',
+  'journal:read',
+  'journal:write',
+  'habits:read',
+  'habits:write',
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
@@ -19,6 +25,8 @@ export interface ScopeArea {
   detail: string;
   /** Punya izin ketiga, `<key>:share`: membuka isinya ke siapa pun yang punya tautan. */
   canShare?: boolean;
+  /** Data yang paling pribadi: tidak masuk paket siap pakai, dan diberi peringatan. */
+  personal?: boolean;
 }
 export const SCOPE_AREAS: ScopeArea[] = [
   { key: 'tasks', label: 'Tugas', detail: 'Tugas, subtugas, dan nama daftar' },
@@ -29,6 +37,19 @@ export const SCOPE_AREAS: ScopeArea[] = [
     detail: 'Snippet, project, dan versi zip. Bukan konfigurasi',
   },
   { key: 'files', label: 'Berkas', detail: 'Berkas sementara', canShare: true },
+  { key: 'finance', label: 'Keuangan', detail: 'Dompet, transaksi, dan anggaran', personal: true },
+  {
+    key: 'journal',
+    label: 'Jurnal',
+    detail: 'Jurnal yang tidak dikunci, termasuk mood',
+    personal: true,
+  },
+  {
+    key: 'habits',
+    label: 'Kebiasaan',
+    detail: 'Pencapaian dan menit pemakaian HP, tanpa isi jurnal atau transaksi',
+    personal: true,
+  },
 ];
 
 const isScope = (v: unknown): v is Scope => (SCOPES as readonly unknown[]).includes(v);
