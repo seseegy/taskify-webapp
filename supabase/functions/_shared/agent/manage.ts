@@ -47,6 +47,12 @@ const JSON_AGENT = `jsonb_build_object('id', id, 'name', name, 'hint', hint, 'sc
   'last_used_at', last_used_at, 'last_client', last_client, 'created_at', created_at)`;
 const SCOPES_PARAM = (n: number) => `array(select jsonb_array_elements_text($${n}::text::jsonb))`;
 
+/** Batas 10 agen aktif dijaga database (AG001). */
+const tooMany = (e: unknown) =>
+  (e as { code?: unknown }).code === 'AG001'
+    ? new ManageError(409, 'too_many', 'Sudah ada 10 agen aktif. Cabut salah satu dulu.')
+    : e;
+
 export async function manage(
   db: AgentDb,
   userId: string,
@@ -104,9 +110,7 @@ export async function manage(
         });
         return { agent, token };
       } catch (e) {
-        if ((e as { code?: unknown }).code === 'AG001')
-          throw new ManageError(409, 'too_many', 'Sudah ada 10 agen aktif. Cabut salah satu dulu.');
-        throw e;
+        throw tooMany(e);
       }
     }
 
@@ -117,7 +121,13 @@ export async function manage(
       ]);
 
     case 'extend':
-      return change('expires_at = $3::text::timestamptz', [expiry(body.expiresInDays, now)]);
+      try {
+        return await change('expires_at = $3::text::timestamptz', [
+          expiry(body.expiresInDays, now),
+        ]);
+      } catch (e) {
+        throw tooMany(e);
+      }
 
     case 'rotate': {
       const token = newToken();

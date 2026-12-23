@@ -622,6 +622,14 @@ Penilaian kebiasaan diuji terhadap kasus acak yang dihitung kode Kotlin APK. Tra
 berulang tidak bisa ditulis agen; dompet, kategori, dan anggaran hanya dibaca. Ketiga izin ini tidak ada di
 paket siap pakai.
 
+**Batas yang perlu diketahui:** hitungan kebiasaan ikut menghitung jurnal terkunci (jumlah entri dan kecocokan
+judulnya), sama dengan APK, jadi agen bisa tahu ada entri di hari itu tetapi tidak isinya. Pergantian hari khusus
+di Kesehatan Digital hanya tersimpan di HP, jadi untuk pemakaian HP server memakai jam 00.00.
+
+**Hasil review tahap 1–3** (`20261223000500`, tes `agent-review`): Urungkan menolak bila tugas buatan agen sudah
+diisi pengguna; masa berlaku berkas hanya bisa diperpanjang; URL unggah hanya bisa dipakai sekali; satu perintah
+per permintaan HTTP.
+
 **Selesai bila** `finance_summary` cocok dengan halaman Keuangan pada data uji.
 
 ### Tahap 4: APK

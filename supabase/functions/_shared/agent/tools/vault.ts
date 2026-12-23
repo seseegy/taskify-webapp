@@ -12,6 +12,7 @@ import {
   notFound,
   page,
   slice,
+  UPLOAD_URL_HINT,
   uploadCommand,
 } from '../fields.ts';
 import { defineTool, ToolError } from '../tool.ts';
@@ -83,7 +84,7 @@ const inputFile = z.object({
       `Bahasa harus salah satu dari: ${LANGUAGE_VALUES.join(', ')}.`,
     )
     .optional()
-    .describe('Bawaan: ditebak dari ekstensi'),
+    .describe('Bawaan: tetap untuk berkas yang sudah ada, ditebak dari ekstensi untuk yang baru'),
 });
 type InputFile = z.infer<typeof inputFile>;
 
@@ -206,6 +207,14 @@ const getSnippet = defineTool({
   },
 });
 
+/** Bahasa yang dipilih pengguna tidak ditebak ulang hanya karena kodenya diubah. */
+const keepLanguage = (x: InputFile, old: FileInfo) => ({
+  ...x,
+  id: old.id,
+  language: x.language ?? old.language,
+  position: 0,
+});
+
 /** Nama berkas di dalam satu snippet boleh sama (dibuat di aplikasi), jadi bisa ambigu. */
 function pickFile(files: FileInfo[], name: string): FileInfo {
   const hits = files.filter((x) => x.name === name);
@@ -321,7 +330,7 @@ const updateSnippet = defineTool({
     let next = (positions[0] ?? -1) + 1;
     const files = writes.map((x) =>
       existing.some((c) => c.name === x.name)
-        ? { ...x, id: pickFile(existing, x.name).id, position: 0 }
+        ? keepLanguage(x, pickFile(existing, x.name))
         : { ...x, id: crypto.randomUUID() as string, position: next++ },
     );
     const total =
@@ -396,7 +405,8 @@ const readVersion = async (tx: Tx, id: string) =>
   (
     await tx.json<VersionJson & { storage_key: string; project_id: string }>(
       `select ${JSON_VERSION} || jsonb_build_object('storage_key', a.storage_key, 'project_id', a.entity_id) as r
-         from public.attachments a where a.id = $1::text::uuid and a.deleted_at is null and a.status = 'uploaded'`,
+         from public.attachments a where a.id = $1::text::uuid and a.deleted_at is null and a.status = 'uploaded'
+          and exists (select 1 from public.code_projects p where p.id = a.entity_id and p.deleted_at is null)`,
       [id],
     )
   )[0];
@@ -552,7 +562,7 @@ const startVersionUpload = defineTool({
   output: z.object({
     today: z.string(),
     version_id: z.string(),
-    upload_url: z.string(),
+    upload_url: z.string().describe(UPLOAD_URL_HINT),
     upload_command: z.string(),
     expires_in_seconds: z.number(),
   }),

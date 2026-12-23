@@ -12,6 +12,7 @@ export function ActivityList({ agentId }: { agentId?: string }) {
   const [calls, setCalls] = useState<AgentCall[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const now = useNow(30_000);
 
@@ -98,7 +99,17 @@ export function ActivityList({ agentId }: { agentId?: string }) {
         ))}
       </ul>
       {next && (
-        <Button size="sm" variant="ghost" className="mt-2" onClick={() => void load(next)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="mt-2"
+          loading={loadingMore}
+          disabled={loadingMore}
+          onClick={() => {
+            setLoadingMore(true);
+            void load(next).finally(() => setLoadingMore(false));
+          }}
+        >
           Muat lebih banyak
         </Button>
       )}

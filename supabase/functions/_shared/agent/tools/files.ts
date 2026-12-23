@@ -11,7 +11,7 @@ import {
   uploadTtlFor,
 } from '../../tempfiles.ts';
 import type { Tx } from '../database.ts';
-import { f, notFound, page, uploadCommand } from '../fields.ts';
+import { f, notFound, page, UPLOAD_URL_HINT, uploadCommand } from '../fields.ts';
 import { defineTool, ToolError } from '../tool.ts';
 
 const file = z.object({
@@ -115,7 +115,7 @@ const startFileUpload = defineTool({
   output: z.object({
     today: z.string(),
     file_id: z.string(),
-    upload_url: z.string(),
+    upload_url: z.string().describe(UPLOAD_URL_HINT),
     upload_command: z.string(),
     expires_in_seconds: z.number(),
   }),
@@ -203,6 +203,13 @@ const getFileLink = defineTool({
     const row = await readFile(tx, appOrigin, file_id);
     if (!row) throw notFound('Berkas');
     if (!row.ready) throw new ToolError('not_uploaded', 'Unggahan berkas ini belum selesai.');
+    // Seperti unduhan di webapp: isi yang berubah setelah diunggah tidak diberikan.
+    const object = await storage.head(row.storage_key);
+    if (!object || (row.etag && object.etag !== row.etag))
+      throw new ToolError(
+        'not_found',
+        'Isi berkas ini hilang atau berubah setelah diunggah. Minta pengguna mengunggah ulang.',
+      );
     const url = await storage.signGet(row.storage_key, row.name, DOWNLOAD_TTL_SECONDS);
     return {
       data: {
@@ -219,7 +226,7 @@ const updateFile = defineTool({
   name: 'update_file',
   title: 'Ubah berkas',
   description:
-    'Ganti nama, atur ulang masa berlaku, atau jadikan privat (tautan publiknya langsung mati). Masa berlaku berkas publik hanya bisa diubah dengan izin membagikan.',
+    'Ganti nama, perpanjang masa berlaku (tidak bisa diperpendek), atau jadikan privat (tautan publiknya langsung mati). Masa berlaku berkas publik hanya bisa diubah dengan izin membagikan.',
   scope: 'files:write',
   write: true,
   idempotent: true,
@@ -239,6 +246,16 @@ const updateFile = defineTool({
         'invalid_input',
         'Berkas ini publik, jadi masa berlakunya hanya bisa diubah dengan izin membagikan berkas.',
       );
+    const expiresAt = a.expires ? expiresAtFor(a.expires, now.getTime()) : null;
+    if (
+      expiresAt &&
+      (row.expires_at === null || Date.parse(expiresAt) < Date.parse(row.expires_at))
+    )
+      throw new ToolError(
+        'invalid_input',
+        'Masa berlaku hanya bisa diperpanjang, karena berkas yang kedaluwarsa terhapus permanen. Untuk memperpendek, minta pengguna mengubahnya di Taskify.',
+        { expires_at: row.expires_at },
+      );
     await tx.json(
       `select to_jsonb(true) as r from agent_private.file_update($1::text::uuid, $2::text, $3::text::boolean,
          $4::text::boolean, $5::text::timestamptz, null)`,
@@ -247,7 +264,7 @@ const updateFile = defineTool({
         a.name === undefined ? null : sanitizeFileName(a.name),
         a.make_private ? 'false' : null,
         String(a.expires !== undefined),
-        a.expires ? expiresAtFor(a.expires, now.getTime()) : null,
+        expiresAt,
       ],
     );
     return {

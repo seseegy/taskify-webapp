@@ -24,6 +24,7 @@ export function AgentsPage() {
   const [error, setError] = useState<{ message: string; code?: string } | null>(null);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [activityKey, setActivityKey] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -124,7 +125,8 @@ export function AgentsPage() {
           </ul>
           <Card>
             <h2 className="font-semibold">Aktivitas terbaru</h2>
-            <ActivityList />
+            {/* Dimuat ulang setelah lembar rincian ditutup: di sana perubahan bisa diurungkan. */}
+            <ActivityList key={activityKey} />
           </Card>
         </div>
       )}
@@ -137,7 +139,10 @@ export function AgentsPage() {
         <AgentDetailSheet
           key={open.id}
           agent={open}
-          onClose={() => setOpenId(null)}
+          onClose={() => {
+            setOpenId(null);
+            setActivityKey((k) => k + 1);
+          }}
           onChanged={(a) => setAgents((old) => old?.map((x) => (x.id === a.id ? a : x)) ?? null)}
           onRevoked={(id) => {
             setOpenId(null);

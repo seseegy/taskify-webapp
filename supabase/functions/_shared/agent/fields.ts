@@ -84,5 +84,11 @@ export const conflict = (current: unknown) =>
     { current },
   );
 
-/** Siap ditempel agen yang punya terminal. `curl -T` mengirim ukuran berkas, yang ikut ditandatangani di URL. */
-export const uploadCommand = (url: string) => `curl -fsS -T "<path berkas>" "${url}"`;
+/**
+ * Siap ditempel agen yang punya terminal. `curl -T` mengirim ukuran berkas. Ukuran dan If-None-Match ikut
+ * ditandatangani di URL: perintah yang sama tidak bisa menimpa berkas yang sudah sampai.
+ */
+export const uploadCommand = (url: string) =>
+  `curl -fsS -H "If-None-Match: *" -T "<path berkas>" "${url}"`;
+export const UPLOAD_URL_HINT =
+  'PUT dengan header If-None-Match: * dan ukuran yang sama persis; hanya bisa sekali';

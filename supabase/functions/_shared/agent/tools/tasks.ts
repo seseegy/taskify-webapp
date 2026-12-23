@@ -409,6 +409,11 @@ const completeTask = defineTool({
     const { tx, today } = ctx;
     const row = await lockTask(tx, id);
     if (!row) throw notFound('Tugas');
+    if (row.status === 'cancelled')
+      throw new ToolError(
+        'invalid_input',
+        'Tugas ini dibatalkan. Bila pengguna memang mengerjakannya, panggil reopen_task dulu.',
+      );
     let nextId: string | null = null;
     if (row.status !== 'done') {
       if (row.rrule && row.due_date && !row.parent_id) nextId = await completeRecurring(ctx, row);

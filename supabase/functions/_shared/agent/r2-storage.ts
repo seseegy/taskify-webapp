@@ -10,7 +10,7 @@ export const r2Storage: Storage = {
     const signed = await r2.sign(
       new Request(`${objectUrl(key)}?X-Amz-Expires=${ttl}`, {
         method: 'PUT',
-        headers: { 'content-length': String(size) },
+        headers: { 'content-length': String(size), 'if-none-match': '*' },
       }),
       { aws: { signQuery: true, allHeaders: true } },
     );

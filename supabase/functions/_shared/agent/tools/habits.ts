@@ -9,12 +9,13 @@ import {
   type Entry,
   type HabitRule,
 } from '../../habits.ts';
-import { addLocalDays } from '../../local-date.ts';
+import { addLocalDays, todayWib } from '../../local-date.ts';
 import type { Tx } from '../database.ts';
 import { f } from '../fields.ts';
 import { defineTool, ToolError, type ToolContext } from '../tool.ts';
 
 const RECENT_DAYS = 14;
+const NIGHT_END_HOUR = 4;
 /** Mengisi hari lama masih wajar; lebih jauh dari ini hampir pasti salah tanggal. */
 const MAX_BACKFILL_DAYS = 60;
 const DAY_NAMES = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
@@ -41,7 +42,12 @@ const habit = z.object({
     .number()
     .describe('Hari berturut-turut, atau minggu bila jadwalnya sekian kali seminggu'),
   best_streak: z.number(),
-  success_rate: z.number().nullable().describe('Persen tercapai 30 hari terakhir'),
+  success_rate: z
+    .number()
+    .nullable()
+    .describe(
+      'Persen tercapai 30 hari terakhir, atau 5 minggu terakhir bila jadwalnya sekian kali seminggu',
+    ),
   strength: z.number().nullable().describe('0–100, seberapa mapan kebiasaannya'),
   done_this_week: z.number(),
 });
@@ -70,25 +76,30 @@ async function assess(
   habits: HabitRow[],
 ): Promise<{ summary: HabitJson; days: z.infer<typeof day>[] }[]> {
   const { tx, today } = ctx;
-  const from = addLocalDays(today, HISTORY_START_OFFSET);
+  // Malam baru selesai jam 04.00, sama dengan HabitMath.today di APK.
+  const nightDay = todayWib(new Date(ctx.now.getTime() - NIGHT_END_HOUR * 3_600_000));
+  const from = addLocalDays(nightDay, HISTORY_START_OFFSET);
   // Baris kembar (dua HP offline) → yang terbaru.
   const entries = await tx.json<{ habit_id: string; day: string; device: string; value: number }>(
     `select to_jsonb(e) as r from (select distinct on (habit_id, day, device) habit_id, day, device, value from public.habit_days
       where deleted_at is null and day >= $1::text::date order by habit_id, day, device, updated_at desc, id desc) e`,
     [from],
   );
-  const counts = await tx.json<{
-    habit_id: string;
-    since: string;
-    days: Record<string, number>;
-    blind: string[];
-  }>(`select r from agent_private.habit_counts($1::text::date)`, [from]);
+  // Menghitung isi membaca seluruh riwayat: lewati bila tidak ada yang membutuhkannya.
+  const counts = !habits.some((h) => METRICS[h.metric]!.source === 'content')
+    ? []
+    : await tx.json<{
+        habit_id: string;
+        since: string;
+        days: Record<string, number>;
+        blind: string[];
+      }>(`select r from agent_private.habit_counts($1::text::date)`, [from]);
   const byHabit = groupBy(entries, (e) => e.habit_id);
   return habits.map((h) => {
     const count = counts.find((c) => c.habit_id === h.id);
     const p = habitProgress(
       h,
-      today,
+      h.metric === 'night' ? nightDay : today,
       (byHabit.get(h.id) ?? []).map((e): Entry => [e.day, e.device, e.value]),
       count?.days ?? {},
       count?.since ?? null,
@@ -122,7 +133,7 @@ const listHabits = defineTool({
   name: 'list_habits',
   title: 'Daftar kebiasaan',
   description:
-    'Kebiasaan dengan target, jadwal, dan pencapaiannya. Pemakaian HP (media sosial, waktu layar, dan sejenisnya) dikirim HP kira-kira tiap jam, jadi angka hari ini bisa tertinggal.',
+    'Kebiasaan dengan target, jadwal, dan pencapaiannya. Pemakaian HP (media sosial, waktu layar, dan sejenisnya) dikirim HP kira-kira tiap jam, jadi angka hari ini bisa tertinggal. "HP larut malam" berganti hari jam 04.00.',
   scope: 'habits:read',
   write: false,
   idempotent: true,
@@ -189,18 +200,19 @@ const tickHabit = defineTool({
       throw new ToolError('invalid_input', `Paling jauh ${MAX_BACKFILL_DAYS} hari ke belakang.`);
 
     const value = String(a.value ?? target.target);
-    // Seperti HabitRepository.put di APK: baris yang ada diperbarui (semua kembarannya), atau dibuat dengan id acak.
-    const known = await tx.json<boolean>(
-      `select to_jsonb(true) as r from public.habit_days
-        where habit_id = $1::text::uuid and day = $2::text::date and device = '${MANUAL}'`,
+    // Dua HP yang offline bisa membuat baris kembar; yang dipakai aplikasi adalah yang terbaru. Hanya baris itu
+    // yang diubah, supaya Urungkan mengembalikan angka yang tadinya tampil.
+    const [winner] = await tx.json<string>(
+      `select to_jsonb(id) as r from public.habit_days
+        where habit_id = $1::text::uuid and day = $2::text::date and device = '${MANUAL}'
+        order by (deleted_at is null) desc, updated_at desc, id desc limit 1`,
       [target.id, at],
     );
-    if (known.length > 0)
+    if (winner)
       await tx.json(
-        `update public.habit_days set value = $3::text::int, deleted_at = null
-          where habit_id = $1::text::uuid and day = $2::text::date and device = '${MANUAL}'
-            and (value <> $3::text::int or deleted_at is not null) returning to_jsonb(true) as r`,
-        [target.id, at, value],
+        `update public.habit_days set value = $2::text::int, deleted_at = null
+          where id = $1::text::uuid and (value <> $2::text::int or deleted_at is not null) returning to_jsonb(true) as r`,
+        [winner, value],
       );
     else
       await tx.json(

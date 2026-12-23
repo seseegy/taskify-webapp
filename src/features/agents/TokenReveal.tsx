@@ -21,7 +21,7 @@ export function TokenReveal({
 }) {
   const [client, setClient] = useState<ClientKind>('claude-code');
   const [visible, setVisible] = useState(false);
-  const connected = useConnected(agentId);
+  const connection = useConnection(agentId);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
@@ -87,10 +87,12 @@ export function TokenReveal({
         </Button>
       </div>
       <p role="status" className="flex items-center gap-2 text-sm font-semibold">
-        {connected ? (
+        {connection === 'connected' ? (
           <>
             <Check className="size-4 text-success" /> Terhubung. Agen sudah bisa memakai Taskify.
           </>
+        ) : connection === 'stopped' ? (
+          'Belum ada koneksi. Kalau sudah dipasang, statusnya tampil di daftar agen setelah dipakai.'
         ) : (
           <>
             <Loader2 className="size-4 text-muted motion-safe:animate-spin" /> Menunggu koneksi
@@ -103,21 +105,21 @@ export function TokenReveal({
 }
 
 /** Pantau sampai agen pertama kali memanggil server, supaya pengguna tahu pengaturannya benar. */
-function useConnected(agentId: string): boolean {
-  const [connected, setConnected] = useState(false);
+function useConnection(agentId: string): 'waiting' | 'connected' | 'stopped' {
+  const [state, setState] = useState<'waiting' | 'connected' | 'stopped'>('waiting');
   useEffect(() => {
-    if (connected) return;
+    if (state !== 'waiting') return;
     const started = Date.now();
     const timer = setInterval(() => {
-      if (Date.now() - started > POLL_LIMIT_MS) return clearInterval(timer);
+      if (Date.now() - started > POLL_LIMIT_MS) return setState('stopped');
       if (document.visibilityState === 'hidden') return;
       listAgents()
         .then((agents) => {
-          if (agents.find((a) => a.id === agentId)?.last_used_at) setConnected(true);
+          if (agents.find((a) => a.id === agentId)?.last_used_at) setState('connected');
         })
         .catch(() => undefined); // gangguan sesaat: dicoba lagi pada putaran berikutnya
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [agentId, connected]);
-  return connected;
+  }, [agentId, state]);
+  return state;
 }

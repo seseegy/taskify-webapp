@@ -67,6 +67,23 @@ const reply = (status: number, error: string, headers: Record<string, string> = 
     headers: { 'content-type': 'application/json', ...headers },
   });
 
+/**
+ * Token dan jatah diperiksa sekali per permintaan HTTP. Kumpulan perintah (JSON-RPC batch, sudah dicabut dari
+ * MCP) akan melewati jatah dan tetap berjalan setelah token dicabut, jadi hanya perintah pertama yang dilayani.
+ */
+const BATCH_REFUSED = {
+  isError: true,
+  content: [
+    {
+      type: 'text' as const,
+      text: JSON.stringify({
+        code: 'invalid_input',
+        message: 'Kirim satu perintah per permintaan.',
+      }),
+    },
+  ],
+};
+
 export function createServer({
   db,
   storage,
@@ -171,7 +188,7 @@ export function createServer({
   }
 
   /** Server baru per permintaan, hanya memuat alat yang diizinkan. */
-  const build = (caller: Caller) => {
+  const build = (caller: Caller, isFirstCall: () => boolean) => {
     const server = new McpServer(
       { name: 'taskify', title: 'Taskify', version: '1.0.0' },
       { instructions: INSTRUCTIONS },
@@ -192,7 +209,7 @@ export function createServer({
             openWorldHint: false,
           },
         },
-        (args: unknown) => callTool(caller, tool, args),
+        (args: unknown) => (isFirstCall() ? callTool(caller, tool, args) : BATCH_REFUSED),
       );
     }
     return server;
@@ -258,7 +275,8 @@ export function createServer({
       });
 
     const known = caller;
-    const handler = createMcpHandler(() => build(known), {
+    let calls = 0;
+    const handler = createMcpHandler(() => build(known, () => ++calls === 1), {
       maxRequestBodySize: MAX_BODY_BYTES,
       onerror: (e) => log('[mcp] protokol', e.message),
     });
