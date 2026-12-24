@@ -573,7 +573,7 @@ Setiap tahap selesai sendiri, punya PR sendiri, dan aman dihentikan di mana saja
 - [x] Pergantian role lewat `SUPABASE_DB_URL` berjalan dan `mfa_satisfied()` lolos
 - [x] SDK berjalan di Edge Function dan diterima Claude Code
 - [x] Jumlah koneksi aman saat banyak panggilan bersamaan
-- [ ] Claude di web, desktop, dan HP: butuh akunmu, dicoba di awal tahap 1
+- [x] Claude di HP tersambung dengan token buatan pengguna (web dan desktop belum dicoba)
 
 | Uji                                 | Hasil                                                 |
 | ----------------------------------- | ----------------------------------------------------- |
@@ -634,7 +634,7 @@ per permintaan HTTP.
 
 ### Tahap 4: APK
 
-- [ ] Layar Agen AI, aktivitas, Urungkan, notifikasi opsional
+- [x] Layar Agen AI, aktivitas, Urungkan, notifikasi opsional
 
 ### Tahap 5: Isi zip
 
