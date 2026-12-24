@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { storageKey } from '../../ids.ts';
 import { LANGUAGES, languageFromPath } from '../../languages.ts';
+import { generatedFolder, isSecretPath } from '../../zip-paths.ts';
 import type { Tx } from '../database.ts';
 import {
   conflict,
@@ -15,7 +16,8 @@ import {
   UPLOAD_URL_HINT,
   uploadCommand,
 } from '../fields.ts';
-import { defineTool, ToolError } from '../tool.ts';
+import { defineTool, ToolError, type ToolContext } from '../tool.ts';
+import { listZip, readZipText } from '../zip.ts';
 
 // ------------------------------------------------------------------ snippet
 const MAX_FILES = 20;
@@ -675,6 +677,153 @@ const getVersionDownload = defineTool({
   },
 });
 
+// ------------------------------------------------------------------ isi zip
+const LIST_DEFAULT = 200;
+const LIST_MAX = 500;
+
+/** Versi beserta pembaca potongannya. Zip tidak pernah dimuat seluruhnya. */
+async function openVersion({ tx, storage }: Pick<ToolContext, 'tx' | 'storage'>, id: string) {
+  const found = await readVersion(tx, id);
+  if (!found) throw notFound('Versi');
+  const read = (start: number, length: number) => storage.read(found.storage_key, start, length);
+  return { found, read, files: await listZip(read, found.size_bytes) };
+}
+
+const listVersionFiles = defineTool({
+  name: 'list_version_files',
+  title: 'Isi zip versi',
+  description:
+    'Daftar berkas di dalam zip satu versi, tanpa mengunduhnya. Folder yang bisa dibuat ulang (node_modules, .git, hasil build) disembunyikan dan disebut di `hidden_folders`, kecuali include_generated.',
+  scope: 'vault:read',
+  write: false,
+  idempotent: true,
+  input: z.object({
+    version_id: f.id,
+    query: z
+      .string()
+      .max(200)
+      .optional()
+      .describe('Hanya path yang memuat teks ini, mis. "src/" atau ".sql"'),
+    include_generated: z.boolean().default(false),
+    limit: z.number().int().min(1).max(LIST_MAX).default(LIST_DEFAULT),
+    cursor: f.cursor,
+  }),
+  output: z.object({
+    today: z.string(),
+    version,
+    files: z.array(
+      z.object({
+        path: z.string(),
+        size_bytes: z.number(),
+        is_secret: z
+          .boolean()
+          .describe('Lazim memuat kredensial; isinya tidak bisa dibaca lewat alat ini'),
+      }),
+    ),
+    matching_files: z.number(),
+    total_files: z.number(),
+    total_bytes: z.number().describe('Ukuran setelah diekstrak'),
+    hidden_folders: z
+      .array(z.object({ path: z.string(), files: z.number() }))
+      .describe('Paling banyak 20'),
+    next_cursor: z.string().nullable(),
+  }),
+  async run(ctx, a) {
+    const { found, files } = await openVersion(ctx, a.version_id);
+    const hidden = new Map<string, number>();
+    const shown = files.filter(({ path }) => {
+      const folder = a.include_generated ? null : generatedFolder(path);
+      if (folder !== null) hidden.set(folder, (hidden.get(folder) ?? 0) + 1);
+      return folder === null;
+    });
+    const wanted = a.query?.trim().toLowerCase() ?? '';
+    const matches = shown.filter((x) => x.path.toLowerCase().includes(wanted));
+    const offset = Number(a.cursor ?? 0);
+    const { items, next_cursor } = page(
+      matches.slice(offset, offset + a.limit + 1),
+      a.limit,
+      a.cursor,
+    );
+    return {
+      data: {
+        today: ctx.today,
+        version: publicVersion(found),
+        files: items.map((x) => ({
+          path: x.path,
+          size_bytes: x.size,
+          is_secret: isSecretPath(x.path),
+        })),
+        matching_files: matches.length,
+        total_files: files.length,
+        total_bytes: files.reduce((n, x) => n + x.size, 0),
+        hidden_folders: [...hidden]
+          .sort((x, y) => y[1] - x[1])
+          .slice(0, 20)
+          .map(([path, n]) => ({ path, files: n })),
+        next_cursor,
+      },
+    };
+  },
+});
+
+const readVersionFile = defineTool({
+  name: 'read_version_file',
+  title: 'Baca berkas di zip',
+  description:
+    'Isi satu berkas teks di dalam zip satu versi, maksimal 2 MB. Isi yang panjang dibagi: ulangi dengan offset = next_offset sampai null. Berkas kredensial seperti .env tidak bisa dibaca.',
+  scope: 'vault:read',
+  write: false,
+  idempotent: true,
+  input: z.object({
+    version_id: f.id,
+    path: z.string().min(1).max(1000).describe('Persis seperti di list_version_files'),
+    offset: z.number().int().min(0).default(0),
+  }),
+  output: z.object({
+    today: z.string(),
+    path: z.string(),
+    size_bytes: z.number(),
+    language: z.string(),
+    content: z.string(),
+    next_offset: z.number().nullable(),
+  }),
+  async run(ctx, a) {
+    const { found, read, files } = await openVersion(ctx, a.version_id);
+    const file = files.find((x) => x.path === a.path);
+    if (!file) {
+      // Zip sering punya satu folder pembungkus, jadi path yang disebut pengguna kurang awalannya.
+      const tail = `/${a.path.split('/').pop()!.toLowerCase()}`;
+      const options = files
+        .filter(
+          (x) => `/${x.path.toLowerCase()}`.endsWith(tail) && generatedFolder(x.path) === null,
+        )
+        .slice(0, 10)
+        .map((x) => x.path);
+      throw new ToolError(
+        'not_found',
+        'Berkas itu tidak ada di zip ini. Lihat `options` atau list_version_files.',
+        { options },
+      );
+    }
+    if (isSecretPath(file.path))
+      throw new ToolError(
+        'invalid_input',
+        'Berkas ini lazim memuat kredensial, jadi isinya tidak dikirim. Minta pengguna membukanya sendiri di Taskify.',
+      );
+    const part = slice(await readZipText(read, found.size_bytes, file), a.offset);
+    return {
+      data: {
+        today: ctx.today,
+        path: file.path,
+        size_bytes: file.size,
+        language: languageFromPath(file.path),
+        content: part.text,
+        next_offset: part.next_offset,
+      },
+    };
+  },
+});
+
 export const vaultTools = [
   listSnippets,
   getSnippet,
@@ -686,4 +835,6 @@ export const vaultTools = [
   startVersionUpload,
   finishVersionUpload,
   getVersionDownload,
+  listVersionFiles,
+  readVersionFile,
 ];

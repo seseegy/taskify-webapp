@@ -10,6 +10,9 @@ export const APP = 'https://taskify.test';
 /** Menyimpan apa yang "diunggah": isi `objects` untuk meniru PUT ke R2. */
 export function fakeStorage() {
   const objects = new Map<string, StoredObject>();
+  /** Isi sungguhan untuk dibaca sepotong-sepotong; `reads` mencatat berapa byte yang diambil. */
+  const contents = new Map<string, Uint8Array>();
+  const reads: number[] = [];
   const signed: { method: string; key: string; size?: number; ttl: number }[] = [];
   const storage: Storage = {
     signPut: (key, size, ttl) => {
@@ -20,9 +23,16 @@ export function fakeStorage() {
       signed.push({ method: 'GET', key, ttl });
       return Promise.resolve(`https://r2.test/${key}?get`);
     },
+    read: (key, start, length) => {
+      reads.push(length);
+      const bytes = contents.get(key)?.slice(start, start + length);
+      return bytes?.length === length
+        ? Promise.resolve(bytes)
+        : Promise.reject(new Error('potongan tidak ada'));
+    },
     head: (key) => Promise.resolve(objects.get(key) ?? null),
   };
-  return { storage, objects, signed };
+  return { storage, objects, contents, reads, signed };
 }
 
 export const request = (

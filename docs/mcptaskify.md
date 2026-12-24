@@ -638,7 +638,12 @@ per permintaan HTTP.
 
 ### Tahap 5: Isi zip
 
-- [ ] Baca daftar isi dan satu berkas teks dari zip di R2, dengan batas ukuran dan pelindung zip bom
+- [x] Baca daftar isi dan satu berkas teks dari zip di R2, dengan batas ukuran dan pelindung zip bom
+
+Zip tidak pernah dimuat utuh: server mengambil daftar isi di ekornya, lalu potongan berkas yang diminta. Batasnya
+2 MB per berkas, dan dekompresi berhenti begitu melewati ukuran yang tercatat. Berkas kredensial (`.env`, kunci)
+ditandai dan isinya tidak dikirim. Itu mencegah isinya terbaca tanpa sengaja, bukan penghalang penuh: agen dengan
+`vault:read` tetap bisa mengunduh zip utuh lewat `get_version_download`. ZIP64 belum didukung.
 
 ### Tahap 6: OAuth (bila dibutuhkan)
 
