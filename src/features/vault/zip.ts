@@ -3,6 +3,7 @@
  * Dipakai sebelum upload (cek node_modules/.git/.env) dan saat melihat isi versi.
  */
 import JSZip from 'jszip';
+import { isSecretPath } from '../../../supabase/functions/_shared/zip-paths.ts';
 
 export interface ZipEntry {
   path: string;
@@ -36,9 +37,7 @@ const RULES: {
     level: 'danger',
     title: 'Berisi file rahasia (.env / kunci)',
     detail: 'Hapus kredensial sebelum diarsipkan, atau simpan .env.example saja.',
-    test: (p) =>
-      /(^|\/)\.env(\.(?!example|sample|template)[^/]*)?$/i.test(p) ||
-      /(^|\/)(id_rsa|id_ed25519|.*\.pem|.*\.p12|.*\.keystore)$/i.test(p),
+    test: isSecretPath,
     group: (p) => p,
   },
   {
